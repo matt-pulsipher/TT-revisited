@@ -49,5 +49,8 @@ upload failed, re-run **release** alone.
 Publishing a stable release triggers the [Discord workflow](../.github/workflows/discord.yml).
 It mentions `@everyone` and posts the opening paragraphs of the release notes and a link to the release.
 Drafts, prereleases and nightlies stay silent. Run **discord** manually to preview
-a published release without sending a message. If delivery fails, check the channel
+a published release without sending a message. To correct the original announcement,
+supply both the published tag and the Discord message link. The workflow checks the
+release URL before editing the post in place with mentions disabled.
+If delivery fails, check the channel
 before retrying the notification job to avoid duplicate posts.

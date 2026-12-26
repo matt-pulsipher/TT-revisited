@@ -2,7 +2,7 @@ name: discord
 
 # Announce stable TT releases in GT Revisited's Discord. Configure the
 # DISCORD_WEBHOOK_URL repository secret before publishing the first release.
-# Manual runs only preview a published release and never receive the webhook.
+# Manual runs preview by default. An explicit message link updates that release in place.
 # If delivery is uncertain, check the channel before retrying.
 
 on:
@@ -11,7 +11,10 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: "Preview the message for this release's tag (empty: the latest release). Nothing is posted."
+        description: "Published release tag (empty previews the latest release)"
+        default: ""
+      edit_link:
+        description: "Optional Discord message link to correct in place without pinging. Requires an explicit tag."
         default: ""
 
 permissions: {}
@@ -28,8 +31,7 @@ jobs:
       - name: Post to Discord
         shell: python3 -I {0}
         env:
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
-          DISCORD_WEBHOOK_URL: ${{ github.event_name != 'workflow_dispatch' && secrets.DISCORD_WEBHOOK_URL || '' }}
+          DISCORD_WEBHOOK_URL: ${{ (github.event_name == 'release' || inputs.edit_link != '') && secrets.DISCORD_WEBHOOK_URL || '' }}
           GITHUB_TOKEN: ${{ github.event_name == 'workflow_dispatch' && github.token || '' }} # (a preview's API limit)
         run: |
           import html
@@ -44,6 +46,7 @@ jobs:
           import urllib.request
 
           REPOSITORY = "matt-pulsipher/TT-revisited"
+          PROJECT = "TT Revisited"
           DISCORD_HOSTS = {"discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"}
           TITLE_LIMIT = 200  # Discord allows 256
           EXCERPT_LIMIT = 400  # Discord allows 4096
@@ -116,14 +119,14 @@ jobs:
                   return None, f"nothing to post for the event {event_name}"
 
               embed = {
-                  "author": {"name": "Tourist Trophy Revisited"},
+                  "author": {"name": PROJECT},
                   "title": shorten(title, TITLE_LIMIT),
                   "url": url,
                   "description": excerpt(body),
                   "color": 0xF47B20,
               }
               return {
-                  "content": "@everyone Tourist Trophy Revisited is available!",
+                  "content": f"@everyone {PROJECT} is available!",
                   "embeds": [embed],
                   "allowed_mentions": {"parse": ["everyone"]},
               }, None
@@ -140,7 +143,37 @@ jobs:
                   return 5.0
 
 
-          def post(webhook, message):
+          def edit(parts, link, message):
+              match = re.fullmatch(r"https://discord[.]com/channels/[0-9]+/([0-9]+)/([0-9]+)", link)
+              if not match:
+                  fail("Use Copy Message Link on the original Discord post.")
+              channel, message_id = match.groups()
+              path = parts.path.rstrip("/") + "/messages/" + message_id
+              url = urllib.parse.urlunsplit(parts._replace(path=path, query="", fragment=""))
+              headers = {"Content-Type": "application/json", "User-Agent": "DiscordBot (github-actions, 1.0)"}
+              expected = message["embeds"][0]
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as response:
+                      current = json.load(response)
+                  embeds = current.get("embeds", [])
+                  if (current.get("channel_id") != channel or current.get("id") != message_id
+                          or len(embeds) != 1 or embeds[0].get("url") != expected["url"]):
+                      fail("That message does not announce this release.")
+                  message["allowed_mentions"] = {"parse": []}
+                  request = urllib.request.Request(url, data=json.dumps(message).encode(), headers=headers, method="PATCH")
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      result = json.load(response)
+                  if (result.get("id") != message_id or result.get("content") != message["content"]
+                          or result.get("embeds", [{}])[0].get("author", {}).get("name") != PROJECT
+                          or result.get("mention_everyone")):
+                      fail("Check the edited announcement in Discord.")
+              except urllib.error.HTTPError as error:
+                  fail(f"Discord returned HTTP {error.code} while correcting the post.")
+              except (OSError, ValueError, http.client.HTTPException):
+                  fail("Could not confirm the edit. Check the original message in Discord.")
+
+
+          def post(webhook, message, edit_link=""):
               # No message below may hold the webhook's address, nor an exception's text, which can.
               try:
                   parts = urllib.parse.urlsplit(webhook)
@@ -148,6 +181,8 @@ jobs:
                   parts = urllib.parse.urlsplit("")
               if parts.scheme != "https" or parts.netloc not in DISCORD_HOSTS or not parts.path.startswith("/api/"):
                   fail("DISCORD_WEBHOOK_URL is missing or is not a Discord webhook's address.")
+              if edit_link:
+                  return edit(parts, edit_link, message)
               query = urllib.parse.urlencode(urllib.parse.parse_qsl(parts.query) + [("wait", "true")])
               request = urllib.request.Request(
                   urllib.parse.urlunsplit(parts._replace(query=query, fragment="")),
@@ -196,9 +231,16 @@ jobs:
               repository = os.environ["GITHUB_REPOSITORY"]
               with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
                   event = json.load(file)
-              dry_run = bool(os.environ.get("DRY_RUN")) or event_name == "workflow_dispatch"
+              edit_link = ""
+              dry_run = bool(os.environ.get("DRY_RUN"))
               if event_name == "workflow_dispatch":
-                  event = published_release(repository, ((event.get("inputs") or {}).get("release") or "").strip())
+                  inputs = event.get("inputs") or {}
+                  tag = inputs.get("release", "").strip()
+                  edit_link = inputs.get("edit_link", "").strip()
+                  if edit_link and not tag:
+                      fail("Provide the exact published tag to edit an announcement.")
+                  dry_run = dry_run or not edit_link
+                  event = published_release(repository, tag)
                   event_name = "release"
 
               message, reason = build(event_name, event, repository)
@@ -208,8 +250,8 @@ jobs:
                   print("Preview, not posted:")
                   print(json.dumps(message, indent=2, ensure_ascii=False))
               else:
-                  post(os.environ.get("DISCORD_WEBHOOK_URL", "").strip(), message)
-                  print("Posted.")
+                  post(os.environ.get("DISCORD_WEBHOOK_URL", "").strip(), message, edit_link)
+                  print("Updated in place without mentions." if edit_link else "Posted.")
 
 
           if __name__ == "__main__":

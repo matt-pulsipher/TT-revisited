@@ -1,4 +1,4 @@
-# Settings in Tourist Trophy Revisited
+# Settings in TT Revisited
 
 **Edit controller bindings and screen geometry in the shared launcher.**
 The US disc remains in charge of the riding, race, picture, audio, album
