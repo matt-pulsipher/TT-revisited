@@ -1,0 +1,382 @@
+--- a/course_lines.h
++++ b/course_lines.h
+@@ -63,6 +63,10 @@ public:
+     // 0x46B480 in the program's arithmetic: line k's place at course distance s (any lap), from the span around point `hint`;
+     // false (the outputs kept) where the line has none.
+     bool place(int line, int hint, gt3r::ee::F s, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h) const;
++    // TT 437788 always calls 438148, even when returning to the pit line.
++    bool place_cyclic(int line, int hint, gt3r::ee::F s, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h) const {
++        return place_at(line, hint, s, nullptr, x, y, h, true);
++    }
+     // The online public test's 0x2DE920: the place `along` meters on along the line from its place at course distance s (the
+     // stop line: at course distance s + along).
+     bool place_along(int line, int hint, gt3r::ee::F s, gt3r::ee::F along, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h) const;
+@@ -94,7 +98,7 @@ public:
+     const RoadGround* ground() const { return ground_; }
+
+ private:
+-    bool place_at(int line, int hint, gt3r::ee::F s, const gt3r::ee::F* along, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h) const;
++    bool place_at(int line, int hint, gt3r::ee::F s, const gt3r::ee::F* along, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h, bool cyclic = false) const;
+     void prepare(int k);
+     int span(int k, int hint, float s, int& from, int& to) const;
+
+--- a/course_lines.cpp
++++ b/course_lines.cpp
+@@ -342,13 +342,13 @@ bool CourseLines::place_along(int line, int hint, F s, F along, F& x, F& y, F& h
+     return place_at(line, hint, s, &along, x, y, h);
+ }
+
+-bool CourseLines::place_at(int line, int hint, F s, const F* along, F& x, F& y, F& h) const {
++bool CourseLines::place_at(int line, int hint, F s, const F* along, F& x, F& y, F& h, bool cyclic) const {
+     if (line < 0 || line > 7) return false;
+     const std::vector<LinePoint>& p = lines_[size_t(line)];
+     if (p.empty()) return false;
+     if (prologue_) return line == kPitStop ? prologue_->evaluate_stop(line, s, x, y, h) >= 0 : prologue_->evaluate(line, hint, s, x, y, h);
+     const F zero = F::raw(0), half = F::raw(0x3F000000), two_pi = F::raw(0x40C90FDA), lap(lap_);
+-    if (line == kPitStop) {
++    if (line == kPitStop && !cyclic) {
+         // 0x46B7B8: the stop line, its distances a lap on in the lap's first half: straight between its points.
+         if (s < zero) s = s + lap;
+         else if (lap <= s) s = s - lap;
+--- a/entrant.cpp
++++ b/entrant.cpp
+@@ -67,7 +67,9 @@ int choice_count(db::SpecDb& db, const Equipment& eq) {
+     const db::PartId car = eq.part(Equipment::Car);
+     if (const db::Table* cars = car == db::kNoPart ? nullptr : db.table("GENERIC_CAR")) {
+         const ByteSpan row = cars->row(db::part_row_id(car));
+-        if (n > 0 && row.size() > 0x12 && (row[0x12] & 2)) --n;
++        // 40D380 calls 410930 with bit one. TT moved the GENERIC_CAR
++        // flags two bytes later than Online (3051B0 -> 3085F0).
++        if (n > 0 && row.size() > 0x14 && (row[0x14] & 2)) --n;
+     }
+     return n;
+ }
+--- a/dive_camera.h
++++ b/dive_camera.h
+@@ -73,11 +73,17 @@ public:
+     // What the director asks of its caller.
+     struct World {
+         size_t cars = 0;
++        // TT 31F610. Manual target requests last one update.
++        std::optional<size_t> requested;
++        bool allow_switch = true;
++        std::function<bool(size_t, int, bool, ViewPose&)> mounted;
+         std::function<Car(size_t)> car;
+         const ReplayScript* script = nullptr;
+         float lap_length = 0;
+         std::function<bool(const gt3r::render::Vec3& at, float y_max, float& y)> ground;
+         std::function<bool(const gt3r::render::Vec3& a, const gt3r::render::Vec3& b)> blocked;
++        // TT 32B590. Course line at a predicted station and one metre earlier.
++        std::function<bool(size_t, float, float, gt3r::render::Vec3&, gt3r::render::Vec3&)> roadside;
+         // Where a car is in so many seconds (a recorded run's); none: straight on from where it is.
+         std::function<std::optional<gt3r::render::Vec3>(size_t car, float seconds)> ahead;
+         std::function<PitView(size_t car)> pit_view;
+@@ -164,11 +170,15 @@ private:
+     int color_state_ = 0;
+     bool color_moves_ = false, color_on_ = false;
+     std::array<float, 6> color_now_{1, 1, 1, 0, 1, 1}, color_to_{1, 1, 1, 0, 1, 1};
++public:
+     struct Tables {
+         std::vector<std::array<float, 6>> tints, hues;
+         std::array<float, 3> points{0.7f, 0.95f, 2};     // which of the best points
+         std::array<std::array<float, 9>, 3> ways{};      // the cameras of a short, a middling and a long shot
+-    } tables_;
++    };
++    void configure(const Tables& tables) { tables_ = tables; }
++private:
++    Tables tables_;
+ };
+
+ } // namespace gt4r::race
+--- a/dive_camera.cpp
++++ b/dive_camera.cpp
+@@ -1,9 +1,9 @@
+ #include "gt4r/race/dive_camera.h"
+
+ #include "gt4r/race/picture_settings.h"
++#include "gt4r/base/program_random.h"
+
+ #include "gt4r/sim/program_tables.h"
+-#include "gt4r/sim/step_rate.h"
+
+ #include <algorithm>
+ #include <cmath>
+@@ -49,7 +49,7 @@ void set_view(ViewPose& out, const RVec& eye, float yaw, float pitch, float roll
+ float width_of(float r) { return (((3.0f / 7.0f) * r - 3.0f / 7.0f) * r + 1) * r * 10 + 1.5f; }
+ float lens_at(float width, float distance) { return 2 * std::atan(width / (2 * std::max(distance, 0.1f))) * kDegrees; }
+
+-// Which camera (0x376638's tables 0x6210B8, 0x6210E0, 0x621108 by the shot's length): nine shares, the last
++// Which camera (0x376638's tables 0x6210B8, 0x6210E0, 0x621108, 0x621130 by the shot's length and the car): nine shares, the last
+ // the rest: 0 on board, 1 .. 3 round the car, 4 .. 6 a fixed camera beside the road, 7 from above, 8 a roadside point. The disc's program
+ // holds them; these are the ways through them.
+ enum Way { kOnBoard = 0, kRound0 = 1, kRound2 = 3, kFix0 = 4, kFix2 = 6, kHeli = 7, kPoint = 8 };
+@@ -57,8 +57,11 @@ enum Way { kOnBoard = 0, kRound0 = 1, kRound2 = 3, kFix0 = 4, kFix2 = 6, kHeli =
+ } // namespace
+
+ float Draws::next() {
+-    seed_ = seed_ * 1664525u + 1013904223u;
+-    return float(seed_ >> 8) / float(1u << 24);
++    // TT 5357F8 -> 4B2A98 -> 4B33F8 and 4B2B90, shared with Online.
++    ProgramRandom r{seed_, true};
++    const float value = r.next01();
++    seed_ = r.s;
++    return value;
+ }
+
+ int Draws::below(int n) { return n <= 0 ? 0 : std::min(n - 1, int(next() * float(n))); }
+@@ -78,7 +81,7 @@ bool DiveClock::step(std::optional<float> next, bool passed) {
+     bool cut = next && passed;
+     const float t = next ? *next : 100.0f;
+     if (t > 8) {
+-        timer_ -= sim::StepRate::current().length();
++        timer_ -= kStep;
+         if (timer_ < 0) timer_ = 8, cut = true;
+     } else {
+         timer_ = t;
+@@ -88,15 +91,14 @@ bool DiveClock::step(std::optional<float> next, bool passed) {
+
+ std::optional<float> MusicMarkers::next(float now) const {
+     if (at.empty()) return std::nullopt;
+-    const float t = now + 2 * sim::StepRate::current().length();
++    const float t = now + 1.0f / 30;
+     const auto it = std::upper_bound(at.begin(), at.end(), t);
+     return (it == at.end() ? at.front() + length : *it) - t;
+ }
+
+ bool MusicMarkers::passed(float before, float now) const {
+     if (now < before) return true; // (the piece begun again)
+-    const float lead = 2 * sim::StepRate::current().length();
+-    const float a = before + lead, b = now + lead;
++    const float a = before + 1.0f / 30, b = now + 1.0f / 30;
+     const auto it = std::upper_bound(at.begin(), at.end(), a);
+     return it != at.end() && *it <= b;
+ }
+@@ -155,27 +157,19 @@ bool DiveDirector::step(const World& w, bool cut, float length, ViewPose& out) {
+     ++since_car_, ++frames_;
+     cut_ = false;
+     if (w.cars == 0) return false;
+-    const size_t previous = car_;
+     car_ = std::min(car_, w.cars - 1);
+-    // Only a marker or Cross can change cars. Check the chosen car's pit camera even between markers (0x376C40).
+-    if (cut && since_car_ > 4 * sim::StepRate::current().hz) car_ = size_t(r_.below(int(w.cars)));
+-    const PitView pit = w.pit_view ? w.pit_view(car_) : PitView::None;
+-    if (pit != PitView::None) {
+-        cut_ = pit_view_ != pit || previous != car_;
+-        pit_view_ = pit;
+-        kind_ = Kind::None;
+-    } else if (cut || (kind_ == Kind::None && pit_view_ != PitView::Exit)) {
+-        // The forward view out of the pits runs to the next cut, even past the end of the lane.
+-        pit_view_ = PitView::None;
+-        cut_ = begin_shot(w, length);
+-    }
+-    if (cut_) {
+-        frames_ = 0, first_ = true;
+-        // One cut of ten lets the picture trail (0x376C98).
+-        trail_ = r_.next() < 0.1f ? r_.next() * 0.5f + 0.5f : 0.0f;
+-    }
++    // 31F610. Choose the target, apply any manual selection, then
++    // run the color controller before drawing the camera.
++    if (cut && w.allow_switch && since_car_ > 240 && kind_ != Kind::None) car_ = size_t(r_.below(int(w.cars)));
++    if (w.requested) car_ = std::min(*w.requested, w.cars - 1);
+     color(cut);
+-    if (pit_view_ != PitView::None) return false;
++    if (cut || w.requested || kind_ == Kind::None) {
++        if (begin_shot(w, length)) {
++            cut_ = true, frames_ = 0, first_ = true;
++            // One cut of ten lets the picture trail (0x376C98).
++            trail_ = r_.next() < 0.1f ? r_.next() * 0.5f + 0.5f : 0.0f;
++        }
++    }
+     bool ok = false;
+     out.haze = false, out.depth_of_field = false, out.f_number = 8, out.focus = 100, out.body_hidden = false;
+     if (kind_ == Kind::Point) ok = point_pose(w, out);
+@@ -194,15 +188,23 @@ bool DiveDirector::step(const World& w, bool cut, float length, ViewPose& out) {
+ bool DiveDirector::begin_shot(const World& w, float length) {
+     length_ = std::max(length, 0.1f);
+     // The shares by the length: a long shot rides or circles, the others stand beside the road.
+-    const std::array<float, 9>& share = tables_.ways[length_ > 7.8f ? 2 : length_ < 2 ? 0 : 1];
+-    float r = r_.next();
+-    int way = 0;
+-    for (; way < 8; ++way)
+-        if ((r -= share[size_t(way)]) <= 0) break;
+-    // (A fixed camera that finds no place: one of a long shot's, 0x376A94.)
+-    if (way >= kFix0 && way <= kFix2) return begin_fixed(w, length_, way - kFix0) || (begin_round(w, length_, r_.below(3)), true);
++    auto draw = [&](int table) {
++        const auto& share = tables_.ways[table];
++        float r = r_.next();
++        for (int i = 0; i < 8; ++i)
++            if ((r -= share[size_t(i)]) <= 0) return i;
++        return 8;
++    };
++    int way = draw(length_ > 7.8f ? 2 : length_ < 2 ? 0 : 1);
++    // 31F5A4..31F5C4. Redraw from the long table if placement failed.
++    if (way >= kFix0 && way <= kFix2) {
++        if (begin_fixed(w, length_, way - kFix0)) return true;
++        way = draw(2);
++    } else if (way == kPoint) {
++        if (begin_point(w, length_)) return true;
++        way = draw(2);
++    }
+     if (way == kHeli) return begin_above(), true;
+-    if (way == kPoint && begin_point(w, length_)) return true;
+     if (way >= kRound0 && way <= kRound2) return begin_round(w, length_, way - kRound0), true;
+     if (way == kOnBoard) return begin_on_board(w, length_), true;
+     return begin_round(w, length_, r_.below(3)), true;
+@@ -465,19 +467,21 @@ bool DiveDirector::begin_fixed(const World& w, float length, int way) {
+     const Car c = w.car(car_);
+     if (!c.state) return false;
+     const RVec origin{c.body.at(0, 3), c.body.at(1, 3), c.body.at(2, 3)}, velocity{c.state->velocity.x, c.state->velocity.y, c.state->velocity.z};
++    // 32B128 and 32B590 both draw the time fraction before the lens.
++    const float portion = way < 2 ? r_.next() : 0;
+     const float lens = r_.next() * 30 + 50;
+     RVec eye;
+     float yaw = 0;
+     if (way == 0) {
+         // Just ahead of the car and looking its way: it comes past at once.
+-        const float seconds = std::min(length * (r_.next() * 0.15f + 0.05f), 0.5f);
++        const float seconds = std::min(length * (portion * 0.15f + 0.05f), 0.5f);
+         eye = origin + velocity * seconds;
+         eye.x += r_.next() * 2 - 1, eye.z += r_.next() * 2 - 1;
+         yaw = yaw_of(eye - origin) + r_.next() * 20 - 10;
+     } else if (way == 1) {
+         // Beside the line it will take, looking back at it.
+-        const float seconds = length * (r_.next() * 0.35f + 0.5f);
+-        const RVec at = ahead_of(w, c, seconds), before = ahead_of(w, c, std::max(seconds - 0.1f, 0.0f));
++        RVec at, before;
++        if (!w.roadside || !w.roadside(car_, length, portion, at, before)) return false;
+         const RVec back = before - at;
+         if (render::length(back) < 1e-3f) return false;
+         yaw = yaw_of(back);
+@@ -598,9 +602,10 @@ bool DiveDirector::on_board_pose(const World& w, ViewPose& out) {
+     board_.step(*c.state, kStep);
+     int mount = mount_;
+     if (size_t(mount) >= c.mounts.size() || c.mounts[size_t(mount)].flags == 0) mount = DriveCamera::kInCar;
+-    out = board_.pose(*c.state, c.body, c.mounts, mount, back_);
++    const bool mounted = w.mounted && w.mounted(car_, mount_, back_, out);
++    if (!mounted) out = board_.pose(*c.state, c.body, c.mounts, mount, back_);
+     if (board_lens_ > 0) out.fov = shown_angle(board_lens_ / kDegrees);
+-    else if (mount != DriveCamera::kInCar && mount != DriveCamera::kChase) out.fov = shown_angle(out.fov);
++    else if (!mounted && mount != DriveCamera::kInCar && mount != DriveCamera::kChase) out.fov = shown_angle(out.fov);
+     if (rolls_) {
+         // (nearest the eye)
+         const float a = roll_.at(std::clamp(float(frames_) / (length_ * 60), 0.0f, 1.0f)) / kDegrees, cs = std::cos(a), sn = std::sin(a);
+--- a/race_flow.h
++++ b/race_flow.h
+@@ -253,6 +253,9 @@ public:
+     void finished(const RaceFlow& flow, std::span<const size_t> cars);
+     // While the page is up: the running cars' rows from the race's order now.
+     void follow(const RaceFlow& flow);
++    // The motorcycle conductor owns its own timing and ordering.
++    void finish_at(size_t row, size_t car, s64 ms, int laps_done);
++    void follow(std::span<const size_t> order);
+     // The page's question for a row: changed since it last asked (the mark is taken).
+     // Every row as changed: the results movie reads them all again (the points pages of a championship).
+     void touch();
+--- a/race_flow.cpp
++++ b/race_flow.cpp
+@@ -330,7 +330,11 @@ std::vector<RaceFlow::ResultRow> RaceFlow::results() const {
+ std::string result_time(s64 ms, bool plus) {
+     ms = std::max<s64>(0, ms);
+     char buf[32];
+-    std::snprintf(buf, sizeof buf, "%c%d'%02d.%03d", plus ? '+' : ' ', int(ms / 60000), int(ms / 1000 % 60), int(ms % 1000));
++    if (ms >= 3600000)
++        std::snprintf(buf, sizeof buf, "%c%d:%02d'%02d.%03d", plus ? '+' : ' ', int(ms / 3600000),
++                      int(ms / 60000 % 60), int(ms / 1000 % 60), int(ms % 1000));
++    else
++        std::snprintf(buf, sizeof buf, "%c%d'%02d.%03d", plus ? '+' : ' ', int(ms / 60000), int(ms / 1000 % 60), int(ms % 1000));
+     return buf;
+ }
+
+@@ -398,31 +402,35 @@ void ResultBoard::finished(const RaceFlow& flow, std::span<const size_t> cars) {
+         size_t row = 0;
+         while (row < order.size() && order[row] != car) ++row;
+         if (row >= rows_.size()) continue;
+-        recorded_[car] = true;
+-        put(row, int(car));
+-        Row& r = rows_[row];
+-        r.fixed = true;
+-        // The time (ResultArcade::vf9, kind 0): the winner's whole time; the others' gap to it, or
+-        // the laps short of the winner's. A race with a time limit (kind 1, 0x3E00B0): the winner's laps (" 123Laps"), the
+-        // others on its laps their gap to it, the rest their own laps.
+-        const RaceFlow::CarRecord& c = flow.car(car);
+-        const s64 ms = flow.run_ms(car);
+-        if (row == 0) leader_ms_ = ms, leader_laps_ = c.laps_done;
+-        auto laps = [&](int n, char sign) { return std::string(1, sign) + std::to_string(n) + (n < 2 ? words_.lap : words_.laps); };
+-        if (time_limit_) {
+-            r.time = row != 0 && c.laps_done == leader_laps_ ? result_time(ms - leader_ms_, true) : laps(c.laps_done, ' ');
+-        } else if (c.laps_done == leader_laps_) {
+-            r.time = result_time(row == 0 ? ms : ms - leader_ms_, row != 0);
+-        } else {
+-            r.time = laps(leader_laps_ - c.laps_done, '+');
+-        }
++        finish_at(row, car, flow.run_ms(car), flow.car(car).laps_done);
++    }
++}
++
++void ResultBoard::finish_at(size_t row, size_t car, s64 ms, int laps_done) {
++    if (row >= rows_.size() || car >= recorded_.size() || recorded_[car]) return;
++    recorded_[car] = true;
++    put(row, int(car));
++    Row& r = rows_[row];
++    r.fixed = true;
++    // The time (ResultArcade::vf9, kind 0): the winner's whole time; the others' gap to it, or
++    // the laps short of the winner's. A race with a time limit (kind 1, 0x3E00B0): the winner's laps (" 123Laps"), the
++    // others on its laps their gap to it, the rest their own laps.
++    if (row == 0) leader_ms_ = ms, leader_laps_ = laps_done;
++    auto laps = [&](int n, char sign) { return std::string(1, sign) + std::to_string(n) + (n < 2 ? words_.lap : words_.laps); };
++    if (time_limit_) {
++        r.time = row != 0 && laps_done == leader_laps_ ? result_time(ms - leader_ms_, true) : laps(laps_done, ' ');
++    } else if (laps_done == leader_laps_) {
++        r.time = result_time(row == 0 ? ms : ms - leader_ms_, row != 0);
++    } else {
++        r.time = laps(leader_laps_ - laps_done, '+');
+     }
+     all_fixed_ = std::all_of(recorded_.begin(), recorded_.end(), [](bool b) { return b; });
+ }
+
+-void ResultBoard::follow(const RaceFlow& flow) {
++void ResultBoard::follow(const RaceFlow& flow) { follow(flow.order()); }
++
++void ResultBoard::follow(std::span<const size_t> order) {
+     if (all_fixed_) return;
+-    const std::vector<size_t>& order = flow.order();
+     for (size_t row = 0; row < order.size() && row < rows_.size(); ++row) {
+         const size_t car = order[row];
+         if (recorded_[car] || rows_[row].car == int(car)) continue;
+--- a/start_camera.cpp
++++ b/start_camera.cpp
+@@ -101,7 +101,7 @@ int StartCamera::choose(float r) const {
+     const int n = int(motion_->clips.size());
+     int c;
+     if (!replay_) c = r >= 2 ? 0 : r >= 1 ? 1 : 2;
+-    else c = r >= 4 ? 0 : 1 + std::clamp(int(4 - r), 0, 3);
++    else c = r >= 4 ? 0 : r >= 3 ? 1 : r >= 2 ? 2 : r >= 1 ? 3 : 4;
+     return std::min(c, n - 1);
+ }
+
+@@ -110,11 +110,13 @@ void StartCamera::begin(const CameraMotion* motion, bool replay, int hold_steps,
+     motion_ = motion && !motion->clips.empty() ? motion : nullptr;
+     replay_ = replay;
+     rate_ = sim::StepRate::current();
+-    left_ = std::max(0, replay ? hold_steps + rate_.hz : hold_steps - rate_.hz);
++    // TT 326690 / 326978. Include the last sample at -1. The
++    // manager changes cameras on the following update.
++    left_ = std::max(0, (replay ? hold_steps + rate_.hz : hold_steps - rate_.hz) + 1);
+     clip_ = -1, t_ = 0, dissolve_ = 0;
+     grid_pos_ = grid.pos, grid_heading_ = grid.heading;
+     car_pos_ = car.position, car_heading_ = car_heading(car);
+-    if (motion_ && left_ > 0) clip_ = choose(float(left_) / float(rate_.hz));
++    if (motion_ && left_ > 0) clip_ = choose(float(left_ - 2) / float(rate_.hz));
+ }
+
+ bool StartCamera::step() {
+@@ -125,7 +127,8 @@ bool StartCamera::step() {
+     // Its end (CameraPathanim vf10 0x37DAF8 hands the camera manager a 1 s dissolve outside a replay, +0x1D0; the race's
+     // fader 0x33C794 takes the frame's time over it from the frozen picture's weight).
+     if (left_ == 0 && !replay_) dissolve_ = 1;
+-    const int c = choose(float(left_) / float(rate_.hz));
++    // The first frame already decremented the original timer.
++    const int c = choose(float(left_ - 2) / float(rate_.hz));
+     if (c != clip_) clip_ = c, t_ = 0;
+     else t_ += rate_.length();
+     return left_ > 0;

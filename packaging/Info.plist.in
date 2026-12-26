@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>TT Revisited</string>
+    <key>CFBundleDisplayName</key>
+    <string>TT Revisited</string>
+    <key>CFBundleExecutable</key>
+    <string>ttr</string>
+    <key>CFBundleIdentifier</key>
+    <string>org.ttrevisited.ttr</string>
+    <key>CFBundleIconFile</key>
+    <string>ttr.icns</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@tt_bundle_version@</string>
+    <key>CFBundleVersion</key>
+    <string>@tt_bundle_version@</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.racing-games</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>GCSupportsControllerUserInteraction</key>
+    <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>TT Revisited finds and joins online battles on your local network.</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>TT Revisited join link</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>ttr</string>
+                <string>discord-@TTR_DISCORD_APP_ID@</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

@@ -1,0 +1,194 @@
+name: Desktop packages and tagged releases
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    name: desktop (${{ matrix.target }})
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, target: macos-arm64, xr: 'OFF'}
+          - {os: ubuntu-24.04, target: linux-x86_64, xr: 'OFF'}
+          - {os: ubuntu-24.04-arm, target: linux-arm64-vr, xr: 'ON'}
+          - {os: windows-2022, target: windows-x64, xr: 'OFF'}
+          - {os: windows-2022, target: windows-x64-vr, xr: 'ON'}
+    runs-on: ${{ matrix.os }}
+    env:
+      # Keep the engine files and the TT patches on the same line endings.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libwayland-dev libdecor-0-dev libxkbcommon-dev libegl1-mesa-dev libdrm-dev libgbm-dev \
+            libudev-dev libdbus-1-dev zlib1g-dev
+      - uses: actions/cache@v4
+        if: runner.os == 'Windows'
+        id: angle
+        with:
+          path: build/angle
+          key: angle-${{ hashFiles('engine/gt4r/packaging/angle.ps1', 'engine/gt4r/packaging/vcpkg-triplets/*') }}
+      - name: Build ANGLE
+        if: runner.os == 'Windows' && steps.angle.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          Copy-Item -Recurse engine/gt4r/packaging build/packaging
+          Set-Location build
+          ./packaging/angle.ps1
+      - name: Configure and build
+        shell: bash
+        run: |
+          args=(-DGT3R_XR=${{ matrix.xr }})
+          target=ttr
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            args+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_OSX_ARCHITECTURES=arm64)
+            target=ttr_app
+          fi
+          ./tools/configure.sh -DGT3R_FETCH_SDL=ON -DGT3R_SDL_SHARED=OFF -DTT_MOVIE_AC3=OFF "${args[@]}"
+          cmake --build build --config Release --parallel 4 --target "$target"
+      - name: Verify build and package
+        shell: bash
+        run: |
+          args=()
+          if [[ "${{ matrix.target }}" == linux-x86_64 ]]; then args+=(--source); fi
+          python tools/package.py "${args[@]}"
+      - uses: actions/attest-build-provenance@v2
+        if: github.event_name == 'push'
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.AppImage
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: ttr-${{ matrix.target }}
+          path: |
+            dist/*
+            !dist/*.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: ttr-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  ios:
+    if: github.event_name == 'push' && !github.event.repository.private
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Install Ninja if absent
+        run: command -v ninja || HOMEBREW_NO_AUTO_UPDATE=1 brew install ninja
+      - name: Compile unsigned iOS app
+        run: |
+          ./tools/configure.sh -G Ninja -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DGT3R_FETCH_SDL=ON -DTT_MOVIE_AC3=OFF
+          cmake --build build --parallel 4 --target ttr
+
+  android:
+    if: github.event_name == 'push' && !github.event.repository.private
+    name: android (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [android, quest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare SDK and SDL
+        working-directory: android
+        run: |
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
+          if [[ "${{ matrix.target }}" == quest ]]; then ./fetch-sdl.sh --xr; else ./fetch-sdl.sh; fi
+      - name: Build and verify production APK
+        env:
+          TTR_KEYSTORE_BASE64: ${{ secrets.TTR_KEYSTORE_BASE64 }}
+          TTR_KEYSTORE_PASSWORD: ${{ secrets.TTR_KEYSTORE_PASSWORD }}
+        run: bash tools/release/apk.sh "${{ matrix.target }}"
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttr-${{ matrix.target }}
+          path: dist/*.apk
+          if-no-files-found: error
+
+  release:
+    needs: [desktop, android]
+    # A hosted Mac acquisition failure can cancel a matrix row. Verify each job
+    # and the complete asset list before creating or updating a release.
+    if: >-
+      always() && github.event_name == 'push' && !github.event.repository.private &&
+      needs.android.result == 'success' && needs.desktop.result != 'skipped'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/release
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          pattern: ttr-*
+          merge-multiple: true
+          path: assets
+      - name: Validate the jobs, package versions and file list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release/tag_release.py prepare
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: assets/ttr-*
+      - name: Create a draft or add a late Mac ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release/tag_release.py finish

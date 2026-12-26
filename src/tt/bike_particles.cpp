@@ -1,0 +1,154 @@
+#include "tt/bike_particles.h"
+
+#include "tt/bike_tire.h"
+#include <algorithm>
+#include <cstring>
+
+namespace tt::motion {
+namespace {
+using namespace gt3r::ee;
+using gt3r::sim::exact::vu0_random;
+constexpr F zero{},one=F::raw(0x3f800000);
+
+// 5F2C48, 5F2CA8, 5F2CC8. The material-to-effect table is indexed
+// by the resolved wheel surface, not the triangle's raw material.
+constexpr u8 surface_kind[]{0,0,1,2,3,4,5,0,0,0,0,0,5,5,5,5,5,5,5,5,5,5,5,5};
+constexpr u32 intensity[]{0x3f7ecd6c,0x3b906e8d,0x3df2d44d,0x3f0298aa,0x3d1062b9,0x3f4468ec,0x3e8d7a99,0x3f711f4f};
+constexpr u32 rotation[]{0x3bd8a573,0x3f800000,0x3f39fd7a,0x3ecee86c,0x3f7eda66,0x3e3548a9,0x3f331fdd,0x3d587d8a};
+
+u32 colour(const std::array<F,3>& rgb,F shade) {
+    // 477D28. Components are packed in GS units, with alpha initially zero.
+    u32 result=0;
+    for(int i=0;i<3;++i) {
+        const F v=rgb[i]*shade*F(128.f);
+        const int byte=to_int(min(max(v,zero)+F(.5f),F(255.f)));
+        result|=u32(byte)<<(8*i);
+    }
+    return result;
+}
+} // namespace
+
+WheelEffects wheel_effects(Record s) {
+    WheelEffects effects{};
+    effects.velocity={s(0x564),s(0x56c),-s(0x568)};
+    for(u32 i=0;i<2;++i) {
+        auto& q=effects.wheels[i];
+        const auto w=wheel_offset(i),g=0x720+0x34*i;
+        q.wheel=i;
+        q.surface=s.byte(w+0x89);
+        q.x=s(0)+s(w+0xc);
+        q.h=s(w+0x8c);
+        q.z=-(s(4)+s(w+0x10));
+        q.yaw=s(0x590)+s(w);
+        q.attr_a=s(g+0x14);
+        q.normal={s(g+0x1c),s(g+0x20),s(g+0x24)};
+        q.plane_d=s(g+0x28)-q.normal.y*F::raw(0x3d4ccccc);
+        q.smoke_emit=s(w+0xbc);
+        q.slip_ratio=s(w+0x38);
+        q.hub_vx=s(w+0x28);
+        q.rim_speed=s(w+0x20);
+        q.ground_flags=s.byte(g+0x33);
+    }
+    return effects;
+}
+
+SmokeRules SmokeRules::read(ByteSpan env) {
+    SmokeRules rules;
+    if(env.size()<0x920 || std::memcmp(env.data(),"Env0",4))return rules;
+    const Record e{env};
+    for(u32 i=0;i<rules.kinds.size();++i) {
+        const u32 a=0x4d0+i*0x44;
+        auto& k=rules.kinds[i];
+        k.color={e(a),e(a+4),e(a+8)};
+        k.opacity=e(a+12);
+        k.size=e(a+16);
+        k.growth=e(a+20);
+        k.rise=e(a+24);
+        k.spin=e(a+28);
+        k.fade=e(a+32);
+        k.gravity=e(a+44);
+        k.weight=e(a+48);
+        const u32 duration=e.word(a+64);
+        k.duration=duration<0x80000000u?int_to_f(int(duration)):int_to_f(int((duration>>1)|(duration&1)))*F(2.f);
+    }
+    rules.shade=e(0x910);
+    if(e(0x38)>zero)rules.split_scale=one/e(0x38);
+    return rules;
+}
+
+Smoke::Smoke() {
+    for(int i=0;i+1<int(pool.size());++i)pool[i].next=i+1;
+}
+
+bool Smoke::emit(const SmokeRules& rules,const TyreRequest& q,u8 rider,bool halves,gt3r::Vu0Random& rng) {
+    // 34B8F8 -> 2E14B0, wheel path (no extra translation velocity).
+    if(unsigned(q.surface)>=std::size(surface_kind))return false;
+    const auto kind=surface_kind[q.surface];
+    const auto& k=rules.kinds[kind];
+    if(k.opacity<F::raw(0x3c23d70a) || q.smoke_emit<=F::raw(0x3a83126e))return false;
+    int index=free;
+    if(index>=0) {
+        free=pool[index].next;
+        pool[index].next=head;
+        head=index;
+        ++count;
+    } else {
+        // 2E1948 overwrites in place. The first minimum on the
+        // active chain wins ties and keeps its link.
+        F best(10000000.f);
+        index=0;
+        for(int i=head;i>=0;i=pool[i].next) {
+            const auto level=pool[i].strength*pool[i].weight;
+            if(level<best)best=level,index=i;
+        }
+    }
+    Puff& p=pool[index];
+    const auto draw=[&](){return vu0_random(rng);};
+    const int variant=std::min(7,to_int(draw()*F(8.f)));
+    p.shape=u8(variant|((q.wheel&1)<<5)|((index&3)<<6));
+    p.kind=kind;
+    p.rider=rider&7;
+    F shade=q.attr_a*(one-rules.shade)+rules.shade;
+    if(halves)shade=shade*rules.split_scale;
+    p.color=colour(k.color,shade);
+    p.strength=q.smoke_emit*F::raw(intensity[variant]);
+    p.size=k.size*p.strength;
+    const F fifth=F::raw(0x3e4ccccc);
+    p.vy=k.rise*((draw()-fifth)*F::raw(0x3e999999)+one);
+    p.angle=draw()*F(360.f);
+    p.weight=p.strength+(one-p.strength)*k.weight;
+    p.decay=gt3r::u16(to_int(min(draw()*(k.duration+fifth)+one,F(255.f))*F(256.f)));
+    p.phase=u8(to_int(draw()*F(64.f)));
+    p.growth=u8(to_int(((draw()-F(.5f))*fifth+one)*F(128.f)));
+    p.position={q.x,q.h,q.z};
+    p.normal=q.normal;
+    p.plane=q.plane_d;
+    p.ground=-(q.normal.x*q.x+q.normal.z*q.z+q.plane_d)/q.normal.y;
+    return true;
+}
+
+void Smoke::update(const SmokeRules& rules,F dt) {
+    // 2E19A8. Growth and decay multipliers have already been rounded
+    // to 1/128 and 1/256. The angle wraps by at most a single turn.
+    int* link=&head;
+    while(*link>=0) {
+        const int i=*link;
+        auto& p=pool[i];
+        const auto& k=rules.kinds[p.kind];
+        const F spin=(p.shape&32)?k.spin:-k.spin;
+        p.angle=p.angle+spin*(F::raw(rotation[p.shape&7])/max(p.size,one))*dt;
+        p.size=p.size+k.growth*dt*(int_to_f(p.growth)*F::raw(0x3c000000));
+        p.strength=p.strength-k.fade*dt*(int_to_f(p.decay)*F::raw(0x3b800000));
+        p.vy=p.vy-dt*F::raw(0x411cf5c2)*k.gravity;
+        p.position.y=p.position.y+p.vy*dt;
+        if(F(360.f)<p.angle)p.angle=p.angle-F(360.f);
+        if(p.angle<zero)p.angle=p.angle+F(360.f);
+        if(p.strength<=zero || p.position.y+p.size*F::raw(0x3f9a8279)<p.ground) {
+            *link=p.next;
+            p.next=free;
+            free=i;
+            --count;
+        } else link=&p.next;
+    }
+}
+} // namespace tt::motion

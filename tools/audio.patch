@@ -1,0 +1,1196 @@
+--- a/car_sound.h
++++ b/car_sound.h
+@@ -91,6 +91,7 @@ struct WheelSoundState {
+ struct CarSoundState {
+     bool live = true;                   // a car out of the session is silent
+     race::Vec3 position, velocity;      // course space; metres, metres per second
++    std::optional<float> ghost_distance; // Free Run's second timing slot has no engine voice.
+     float course_distance = 0;          // metres along the course (the crowds' gates)
+     int rank = 0;                       // the race position, 1 first (the crowds weigh the cars in this order); 0: not known
+     float rpm = 0;
+@@ -98,6 +99,9 @@ struct CarSoundState {
+     // The two banks' levels as the simulation keeps them (0x350080's bytes F +0x604 and +0x605), 0..127;
+     // below 0: worked out here from the throttle and the torques.
+     int engine_level = -1, exhaust_level = -1;
++    float bank_gain = 1, rush_gain = 1; // TT shift and riding state, before the channel limit
++    bool shift_change = false;
++    int wind_pitch = -1; // TT 2F4178 writes a halfword before the mixer
+     // The engine's torque at these revs with the throttle open and what its friction takes:
+     // the throttle at which the two cancel is where the engine is quietest.
+     float torque_full = 1.0f, torque_friction = 0.6f;
+@@ -122,6 +126,8 @@ struct CarSoundState {
+     bool whine_given = false;
+     float whine_level = 0, whine_pitch = 1;
+     bool heart = false;                 // a car of category 3 (P + 0x32, the Nike One): its heartbeat in the in-car view
++    float scrape[2]{}; // TT body channels +98 and +A0
++    float scrape_hit = 0; // +2E0, negative rearms the next impact
+     bool nitrous = false;               // flowing
+     bool afterfire = false;             // a flame started at the exhaust this step
+     // ... or the program's rule for one (0x3F3368, 0x3D6D30): the step that ends a shift (the
+@@ -185,6 +191,7 @@ private:
+ // What every car of a race shares.
+ struct RaceMix {
+     RaceSoundTables tables = RaceSoundTables::flat();
++    unsigned wheel_mask = 0x3ff; // 347298, in WheelNote order
+     OutputMode mode = OutputMode::Stereo;
+     float master = 1.0f; // the race's effects level: the option x the mix table's x any fade
+ };
+@@ -292,9 +299,11 @@ private:
+     int heart_count_ = 0;
+     float heart_phase_ = 0; // the heartbeat's phase (car + 0x788 for a car of category 3)
+
+-    Effect turbine_fx_, whine_fx_, cabin_fx_, nitrous_fx_, blow_off_fx_, landing_fx_, backfire_fx_[2], clash_fx_[3], heartbeat_fx_;
++    Effect cabin_right_fx_, scrape_fx_[2], scrape_hit_fx_;
++    bool scrape_armed_ = true;
++    Effect turbine_fx_, whine_fx_, cabin_fx_, nitrous_fx_, blow_off_fx_, landing_fx_, backfire_fx_[2], clash_fx_[3], heartbeat_fx_, shift_fx_;
+     std::array<Effect, kWheelNotes> wheel_fx_{};
+-    Loop turbine_, whine_, cabin_, nitrous_;
++    Loop turbine_, whine_, cabin_, cabin_right_, nitrous_, scrape_[2];
+     gt3r::SurroundCue cue_[3], wheel_cue_[4]; // the engine's, the body's, the exhaust's places; each wheel's
+     std::array<std::array<Loop, kWheelNotes>, 4> wheels_{};
+     Report report_;
+--- a/car_sound.cpp
++++ b/car_sound.cpp
+@@ -6,6 +6,7 @@
+ #include "vfs/vfs.h"
+
+ #include <algorithm>
++#include <bit>
+ #include <cmath>
+ #include <cstdio>
+
+@@ -139,8 +140,8 @@ constexpr float kSoundStep = 5.5241666f;
+ // Where the engine, the cabin and the exhaust sit from the driver's head, metres ahead.
+ constexpr float kAhead = 1.25f, kHere = 0.01f;
+ // A held note's level rises at once and falls by this much a step; a rise of less is topped up.
+-constexpr float kFall = 0.05f, kRise = 0.025f;
+-constexpr float kNoteThreshold = 0.001f; // a single note weaker than this is not played
++constexpr float kFall = std::bit_cast<float>(0x3d4ccccc), kRise = std::bit_cast<float>(0x3ccccccc);
++constexpr float kNoteThreshold = std::bit_cast<float>(0x3a83126e); // a single note weaker than this is not played
+ constexpr float kBackfire = 3.0f, kLandingGain = 2.5f;
+
+ float lerp_clamped(float v, float lo, float hi, float at_lo, float at_hi) {
+@@ -310,7 +311,7 @@ bool CarSound::load(int sound_id, int variant) {
+ }
+
+ const char* CarSound::wheel_note_name(int note) {
+-    static const char* const kNames[kWheelNotes] = {"on_skill", "on_road", "rain_noiz", "off_roadnoiz", "off_skill",
++    static const char* const kNames[kWheelNotes] = {"on_skill_motorcycle", "on_road", "rain_noiz", "off_roadnoiz", "off_skill",
+                                                     "pebble",   "sand",    "rumble",    "rumble2",      "rumble3"};
+     return note >= 0 && note < kWheelNotes ? kNames[note] : "";
+ }
+@@ -320,7 +321,7 @@ CarSound::Effect CarSound::effect(const char* name) {
+     const sound::EffectEntry* entry = library_->effects().find(name);
+     if (!entry || entry->sequence) return e;
+     e.bank = library_->effect_bank(entry->bank);
+-    e.program = e.bank && e.bank->program(entry->index) ? entry->index : -1;
++    e.program = e.bank ? entry->index : -1;
+     return e;
+ }
+
+@@ -328,11 +329,13 @@ void CarSound::resolve() {
+     resolved_ = true;
+     if (!effects_ || !library_) return;
+     turbine_fx_ = effect("turbine"), whine_fx_ = effect("turbine2");
+-    cabin_fx_ = effect("in_car"), nitrous_fx_ = effect("nos");
+-    if (!cabin_fx_) cabin_fx_ = effect("in_car_l"); // (the online public test's two: in_car_l is in_car, in_car_r has volume 0)
++    cabin_fx_ = effect("in_car_l"), cabin_right_fx_ = effect("in_car_r"), nitrous_fx_ = effect("nos");
++    scrape_fx_[0] = effect("clash11"), scrape_fx_[1] = effect("clash10");
++    scrape_hit_fx_ = effect("clash3");
+     blow_off_fx_ = effect("b_off"), landing_fx_ = effect("on_bound");
+     backfire_fx_[0] = effect("backfire"), backfire_fx_[1] = effect("backfire2");
+     heartbeat_fx_ = effect("heartbeat");
++    shift_fx_ = effect("shift_change");
+     clash_fx_[0] = effect("clash"), clash_fx_[1] = effect("clash2"), clash_fx_[2] = effect("clash4");
+     for (int n = 0; n < kWheelNotes; ++n) wheel_fx_[size_t(n)] = effect(wheel_note_name(n));
+ }
+@@ -346,18 +349,11 @@ float CarSound::ease(Loop& loop, float level) {
+ void CarSound::send(Loop& loop, const Effect& e, float level, const Placement& at, float pitch) {
+     if (!effects_ || !e) return;
+     const float l = at.left * level, r = at.right * level;
+-    if (std::fabs(l) * 16383.0f < 1.0f && std::fabs(r) * 16383.0f < 1.0f) {
+-        if (loop.id) effects_->note_off(loop.id), loop.id = 0;
+-        return;
+-    }
+     SoundParams p;
+     p.left = l, p.right = r;
+     p.pitch = pitch;
+     p.priority = level_priority(level);
+-    if (loop.id && effects_->note_playing(loop.id))
+-        effects_->set_note(loop.id, p);
+-    else
+-        loop.id = effects_->note_on(e.bank, e.program, p);
++    loop.id = effects_->race_send(loop.id, e.bank, e.program, p);
+ }
+
+ void CarSound::play_once(const Effect& e, float strength, float gain, const Placement& at) {
+@@ -368,7 +364,7 @@ void CarSound::play_once(const Effect& e, float strength, float gain, const Plac
+     p.left = at.left * level, p.right = at.right * level;
+     p.priority = level_priority(level);
+     if (sound_log()) LOG_INFO("Sound: a car's single note of program %d at %.4f", e.program, double(level));
+-    if (effects_->note_on(e.bank, e.program, p)) ++report_.notes;
++    if (effects_->race_send(0, e.bank, e.program, p, true)) ++report_.notes;
+ }
+
+ void CarSound::update(const CarSoundState& car, const SoundListener& listener, bool target) {
+@@ -409,7 +405,9 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+     Placement at_engine = place_sound(t.mic(mode, 0), px[0], pz[0], t.prologue);
+     Placement at_body = place_sound(t.mic(mode, 2), px[1], pz[1], t.prologue);
+     Placement at_exhaust = place_sound(t.mic(mode, 1), px[2], pz[2], t.prologue);
+-    const float master = mix.master;
++    // 36B3D4 / 347754. In surround only, another bike heard
++    // from the rider view gets a boost before the placement clamp.
++    const float master = mix.master * (mode == OutputMode::Surround && view == SoundView::InCarOther ? 1.3f : 1.0f);
+     const auto held = [&](const Placement& p) {
+         return t.prologue ? std::clamp(p.gain, -1.0f, 1.0f) * master : std::clamp(p.gain * master, -1.0f, 1.0f);
+     };
+@@ -451,9 +449,9 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+     // The three layer players.
+     const float speed = car.live ? car.speed : 0.0f;
+     const float wind = car.live ? std::min(k.wind_gain * car.drag * speed * speed * (1.0f - k.wind_share * car.slipstream), k.wind_max) : 0.0f;
+-    const float wind_rpm = lerp_clamped(std::fabs(speed), k.wind_speed_lo, k.wind_speed_hi, k.wind_rpm_lo, k.wind_rpm_hi);
+-    report_.engine_gain = g_engine * gain(SoundChannel::Engine) * float(engine_level_) / 64.0f;
+-    report_.exhaust_gain = g_exhaust * gain(SoundChannel::Exhaust) * float(exhaust_level_) / 64.0f;
++    const float wind_rpm = car.wind_pitch >= 0 ? float(car.wind_pitch) : lerp_clamped(std::fabs(speed), k.wind_speed_lo, k.wind_speed_hi, k.wind_rpm_lo, k.wind_rpm_hi);
++    report_.engine_gain = g_engine * gain(SoundChannel::Engine) * float(engine_level_) / 64.0f * car.bank_gain;
++    report_.exhaust_gain = g_exhaust * gain(SoundChannel::Exhaust) * float(exhaust_level_) / 64.0f * car.bank_gain;
+     report_.wind_gain = g_engine * gain(SoundChannel::Wind) * wind;
+     report_.wind_rpm = wind_rpm;
+     feed(engine_, car.rpm, report_.engine_gain, at_engine, doppler);
+@@ -488,13 +486,16 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+
+     // The cabin's rush and nitrous, at the body.
+     {
+-        const float level = car.live ? std::min(k.incar_gain * car.drag * speed * speed * (1.0f - car.cabin_wake), k.incar_max) : 0.0f;
++        const float level = car.live ? std::min(k.incar_gain * car.drag * speed * speed * (1.0f - k.wind_share * car.cabin_wake) * car.rush_gain, k.incar_max) : 0.0f;
+         const float pitch = lerp_clamped(std::fabs(speed), k.incar_speed_lo, k.incar_speed_hi, k.incar_pitch_lo, k.incar_pitch_hi);
+         const float rush = g_body * gain(SoundChannel::InCar) * level;
+         report_.cabin = t.prologue ? rush : ease(cabin_, rush);
+         send(cabin_, cabin_fx_, report_.cabin, at_body, doppler * pitch);
++        send(cabin_right_, cabin_right_fx_, ease(cabin_right_, rush), at_body, doppler * pitch);
+         const float flowing = !t.prologue && view == SoundView::InCarTarget && car.live && car.nitrous ? 1.0f : 0.0f;
+         send(nitrous_, nitrous_fx_, ease(nitrous_, g_body * flowing), at_body, 1.0f);
++        for (unsigned i = 0; i < 2; ++i)
++            send(scrape_[i], scrape_fx_[i], ease(scrape_[i], g_body * car.scrape[i]), at_body, doppler * .25f);
+     }
+
+     // The wheels: each sounds from its own place, at the master level once more.
+@@ -503,7 +504,7 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+         const race::Vec3 from = sub(wheel.position, listener.position);
+         Placement at = place_sound(t.mic(mode, 2), dot(from, listener.right), dot(from, listener.forward), t.prologue);
+         behind(wheel_cue_[w], at);
+-        const float g = t.prologue ? held(at) : held(at) * master;
++        const float g = t.prologue ? held(at) : held(at) * mix.master;
+         float level[kWheelNotes] = {}, pitch[kWheelNotes];
+         std::fill(pitch, pitch + kWheelNotes, doppler);
+         if (car.live) {
+@@ -533,6 +534,7 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+             if (s == 11) slip(Rumble3, SoundChannel::Rumble);
+         }
+         for (int n = 0; n < kWheelNotes; ++n) {
++            if (!(mix.wheel_mask & (1u << n))) continue;
+             Loop& loop = wheels_[w][size_t(n)];
+             float v = g * level[n];
+             if (n > Rain && !t.prologue) v = ease(loop, v); // (the squeal, the roar and the rain follow at once)
+@@ -543,6 +545,8 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+
+     // Single notes.
+     if (!car.live) return;
++    // Preserve 347E80's packet order when several transients
++    // compete for a record on the same tick.
+     play_once(blow_off_fx_, gain(SoundChannel::BlowOff) * car.blow_off, g_engine, at_engine);
+     if (target && car.contact > 0)
+         play_once(clash_fx_[size_t(std::clamp(car.contact_kind, 0, 2))], gain(SoundChannel::Clash) * car.contact * k.clash_scale, g_body, at_body);
+@@ -577,6 +581,14 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+         random_ = random_ * 1103515245u + 12345u;
+         play_once(backfire_fx_[(random_ >> 16) & 1], kBackfire, g_exhaust, at_exhaust);
+     }
++    // 347EA0. The latch is consumed before the .001 note threshold.
++    if (car.scrape_hit < 0) scrape_armed_ = true;
++    else if (car.scrape_hit > 0 && scrape_armed_) {
++        scrape_armed_ = false;
++        play_once(scrape_hit_fx_, car.scrape_hit, g_body, at_body);
++    }
++    if (car.shift_change && view == SoundView::InCarTarget)
++        play_once(shift_fx_, mode == OutputMode::Surround ? 0.75f : 1.0f, g_exhaust, at_exhaust);
+ }
+
+ void CarSound::feed(LayerPlayer& player, float rpm, float level, const Placement& at, float doppler) {
+@@ -596,10 +608,11 @@ void CarSound::feed(LayerPlayer& player, float rpm, float level, const Placement
+ void CarSound::stop_loops() {
+     if (!effects_) return;
+     const auto off = [&](Loop& l) {
+-        if (l.id) effects_->note_off(l.id);
++        if (l.id) effects_->race_stop(l.id);
+         l = Loop{};
+     };
+-    off(turbine_), off(whine_), off(cabin_), off(nitrous_);
++    scrape_armed_ = true;
++    off(turbine_), off(whine_), off(cabin_), off(cabin_right_), off(nitrous_), off(scrape_[0]), off(scrape_[1]);
+     for (auto& wheel : wheels_)
+         for (Loop& l : wheel) off(l);
+ }
+--- a/race_sound.h
++++ b/race_sound.h
+@@ -14,10 +14,10 @@
+ //   events:      sound.contact(car, kind, force), sound.finish(), sound.pause(true / false)
+ //   the replay:  sound.replay() as it begins (the replay's levels; the run's start again: a standing start's jingle,
+ //                count(frames_left) and start() as in the race, the race's first piece from the run's start; a rolling
+-//                start's piece at once), then sound.set_replay_shot(designer) every step (the master's duck)
++//                start's piece at once), then sound.set_dive(dive) every step (the master's duck)
+ //
+ // The master level of the race's effects is the race effects option (on / off, 0..128 of 128)
+-// x the mix table's race level for the output mode x a fade (in over 0.3 s as the race begins).
++// x the mix table's race level for the output mode x two passes through the fade.
+
+ #include "gt4r/audio/car_sound.h"
+ #include "gt4r/audio/course_sound.h"
+@@ -60,7 +60,7 @@ RaceSoundOptions race_sound_options(const std::map<std::string, std::variant<s32
+ // (Race: the races of the arcade and the events; Championship and Last: a series' races and its last; TimeTrial: the free
+ // runs and the machine test; License: the tests and the driving trainings; Coffee: the license center's coffee breaks;
+ // Mission: the missions; Other: the free practice.)
+-enum class RaceMusic : u8 { Race, Championship, TimeTrial, License, Coffee, Other, Last, Mission };
++enum class RaceMusic : u8 { Race, Championship, TimeTrial, License, Coffee, Other, Last, Mission, Challenge };
+ // A race's kind: the sequence's name (as the menus name it), the event's label (a license's letter: a coffee break's is c),
+ // whether it is a series' last race.
+ RaceMusic race_music(const std::string& sequence, const std::string& label, bool last_race);
+@@ -69,7 +69,7 @@ RaceMusic race_music(const std::string& sequence, const std::string& label, bool
+ bool racing_music(RaceMusic kind);
+ // The streamed music groups (sound_index.h) of a kind's start and finish.
+ const char* race_start_group(RaceMusic kind);
+-const char* race_goal_group(RaceMusic kind);
++const char* race_goal_group(RaceMusic kind, int test_code = 0);
+
+ // B-spec's position-change chime (0x3D9A80 -> 0x3D9104 -> 0x393548: effect 0x30 "chime" at the
+ // menus' effect level). Compares the race order once per frame while B-spec is active; returns true
+@@ -109,7 +109,7 @@ public:
+     const race::ExhaustFlames* flames(size_t i) const { return i < cars_.size() ? &cars_[i]->flames() : nullptr; }
+
+     // The course's ambience emitters (its CRSS section) and road (for the tunnels and the gates).
+-    void set_course(ByteSpan crss, std::shared_ptr<const course::Runway> road);
++    void set_course(ByteSpan crss, std::shared_ptr<const course::Runway> road, unsigned wheel_mask = 0x3ff);
+     void set_options(const RaceSoundOptions& o);
+     void set_music_kind(RaceMusic kind) { kind_ = kind; }
+     // The player's play list of racing music (the game's options): its next piece plays at each
+@@ -151,6 +151,7 @@ public:
+     // (the stop's bit 0x200, taken by the pit scene), "wheelgun", "dropnut", "droptire", "jackup" by the crew's
+     // motions (their channels "wheel_gun", "wheel_nut", "tire_sound2", "jack_up"), "oiltank" as the crew's fifth changes motion.
+     void pit_effect(const char* name) { play_effect(name, master()); }
++    bool board_effect(const char* name) { return name && play_effect(name, master()); }
+     // The hose's sound (0x3934A0 effect 70, both sides at the master's level): held from the step a hose of the pits
+     // begins to run until none does (0x393528).
+     void refueling(bool on);
+@@ -163,9 +164,8 @@ public:
+     // hold of 8 or 10 s) the kind's start jingle, -1 (rolling) the racing music at once (rolling()), any other nothing until
+     // the start. `as_replay`: a recorded race of the disc's run again as its replay (the Replay Theater's, the title's
+     // time-out's: the program's load_replay plays them in the race's replay mode): heard with the replay's options, the
+-    // master rising over 3 s as a replay's (replay()), the start as the run has it and the play list's next piece chosen at
+-    // once (its caption shows before the start; first_song()), played at the start.
+-    void begin_run(RaceMusic kind, int start, bool as_replay = false);
++    // first song known before the start. A live preview (mode 4) uses replay options with a short initial fade.
++    void begin_run(RaceMusic kind, int start, bool as_replay = false, bool preview = false);
+     // A replay loaded from its file, before replay(): its race's kind and start as begin_run takes them, and the steps heard
+     // before the start's signal (none: a start without one of its own, a rolling one). replay() then plays it as the replay
+     // after the race: the start's jingle, count and signal, the play list's next piece as the race's first.
+@@ -195,7 +195,7 @@ public:
+     // The race's start jingle (before the count) and finish jingle (0x3A0228; the license tests' display, 0x3BD330, plays
+     // none at their finish).
+     void intro();
+-    void finish();
++    void finish(int test_code = 0);
+     // A license test's result (0x3E1C80, 0x3E1EA0): the grade's jingle (0 gold, 1 silver, 2 bronze, anything else failed; a
+     // coffee break's the kind's goal jingle), the cars and the course faded out over a second (0x391DC8).
+     void license_result(int grade);
+@@ -213,6 +213,8 @@ public:
+     // run, toward 0.2 while its recording plays (when it changes). Each over 1 s.
+     void set_replay_shot(bool designer) { designer_shot_ = designer; }
+     void set_free_run_duck(bool on);
++    // TT 31C798 checks the first player's style, even on a mounted camera.
++    void set_dive(bool on) { dive_ = on; }
+
+     // The master level now, and what the last step did.
+     float master() const { return mix_->master; }
+@@ -283,6 +285,9 @@ private:
+     bool intro_ = false; // the run began with its kind's start jingle (begin_run): its replay plays it again
+     bool designer_shot_ = false, free_run_duck_ = false;
+     void duck();
++    bool dive_ = false;
++    void begin_master(bool long_intro);
++    void step_master();
+     std::shared_ptr<RacePlaylist> playlist_;
+     std::vector<RaceSong> heard_; // this run's racing songs, for skip_song()
+     size_t at_ = 0;                // the one playing
+--- a/race_sound.cpp
++++ b/race_sound.cpp
+@@ -1,6 +1,7 @@
+ #include "gt4r/audio/race_sound.h"
+
+ #include "base/log.h"
++#include "base/ee_float.h"
+ #include "gt4r/audio/sim_sound_state.h"
+ #include "gt4r/formats/course/runway.h"
+ #include "gt4r/formats/sound/sound_index.h"
+@@ -16,8 +17,8 @@ namespace gt4r::audio {
+
+ namespace {
+
+-constexpr float kFadeIn = 0.3f;            // the master's fade as the race begins, seconds
+-constexpr float kQuiet = 1.0f / 16383.0f;  // under this both sides are silent
++using gt3r::ee::F;
++const float kFadeIn = F::raw(0x3e999999).host(); // 33AC98
+
+ int count_beep(int f) { return f > 0 && f < 240 && f % 60 == 0; }
+
+@@ -55,8 +56,10 @@ const char* race_start_group(RaceMusic k) {
+     }
+ }
+
+-const char* race_goal_group(RaceMusic k) {
++const char* race_goal_group(RaceMusic k, int test_code) {
+     switch (k) {
++    case RaceMusic::Challenge: // 38CA20, live R+88
++        return test_code > 0 ? "challenge_win" : test_code == -1 ? "license_failed" : "license_gold";
+     case RaceMusic::Championship: return "champ_goal";
+     case RaceMusic::TimeTrial: return "timeattack_goal";
+     case RaceMusic::License:
+@@ -75,13 +78,14 @@ RaceMusic race_music(const std::string& sequence, const std::string& label, bool
+         const size_t l = label.find('l', label.size() > 8 ? 2 : 0);
+         return l != std::string::npos && l + 2 < label.size() && label[l + 2] == 'c' ? RaceMusic::Coffee : RaceMusic::License;
+     }
++    if (sequence == "challenge") return RaceMusic::Challenge;
+     if (sequence == "mission") return RaceMusic::Mission;
+     if (sequence == "time_trial" || sequence == "freerun" || sequence == "machinetest") return RaceMusic::TimeTrial;
+     if (sequence == "practice") return RaceMusic::Other;
+     return RaceMusic::Race;
+ }
+
+-bool racing_music(RaceMusic kind) { return kind != RaceMusic::License && kind != RaceMusic::Coffee; }
++bool racing_music(RaceMusic kind) { return kind != RaceMusic::License && kind != RaceMusic::Coffee && kind != RaceMusic::Challenge; }
+
+ RaceSound::RaceSound(gt3r::Vfs& vfs, gt3r::VoiceMixer& mixer, SoundDriver& driver, std::shared_ptr<SoundLibrary> library,
+                      const RaceSoundTables& tables, StreamPlayer music)
+@@ -140,16 +144,19 @@ bool RaceSound::add_car(int sound_id, int variant) {
+     return ok;
+ }
+
+-void RaceSound::set_course(ByteSpan crss, std::shared_ptr<const course::Runway> road) {
++void RaceSound::set_course(ByteSpan crss, std::shared_ptr<const course::Runway> road, unsigned wheel_mask) {
+     quiet_course();
++    if (mix_->wheel_mask != wheel_mask) {
++        for (auto& car : cars_) car->stop();
++        mix_->wheel_mask = wheel_mask;
++    }
+     road_ = std::move(road);
+     ground_ = road_ ? std::make_unique<sim::RoadGround>(*road_) : nullptr;
+     course_.clear();
+     if (crss.empty()) return;
+     try {
+         const gt3r::sound::CrssData data = gt3r::sound::CrssData::parse(crss);
+-        const auto distance = [this](const race::Vec3& p, float* d) { return ground_ && ground_->distance_along(p, *d); };
+-        course_.load(data, distance, road_ ? road_->length : 0.0f);
++        course_.load(data, ground_.get());
+     } catch (const std::exception& e) {
+         LOG_WARN("Race sound: the course's ambience: %s", e.what());
+     }
+@@ -162,8 +169,9 @@ void RaceSound::set_options(const RaceSoundOptions& o) {
+
+ void RaceSound::fade(float target, float seconds) {
+     fade_target_ = target;
+-    fade_step_ = seconds > 0 ? std::fabs(target - fade_) / (seconds * 60.0f) : 1.0f;
+-    if (fade_step_ <= 0) fade_step_ = 1.0f;
++    // 346CF0 does two divisions on the signed difference.
++    F delta = F(target) - F(fade_);
++    fade_step_ = (seconds > 0 ? (delta / F(60.f)) / F(seconds) : delta).host();
+ }
+
+ RaceSound::Held RaceSound::held(const char* name) {
+@@ -171,23 +179,20 @@ RaceSound::Held RaceSound::held(const char* name) {
+     const sound::EffectEntry* e = name ? library_->effects().find(name) : nullptr;
+     if (!e || e->sequence) return h;
+     h.bank = library_->effect_bank(e->bank);
+-    h.program = h.bank && h.bank->program(e->index) ? e->index : -1;
++    h.program = h.bank ? e->index : -1;
+     return h;
+ }
+
+ void RaceSound::send(Held& h, float left, float right, float pitch) {
+     if (!h.bank || h.program < 0) return;
+-    if (paused_ || (std::fabs(left) < kQuiet && std::fabs(right) < kQuiet)) {
+-        if (h.id) driver_.note_off(h.id), h.id = 0;
+-        return;
+-    }
++    // TT 34E970 calls 42DDB8 even at zero gain. A loop that keeps its
++    // voice advances through silence. Only a stop (34F100), pause or
++    // another voice taking its slot should interrupt that phase.
++    if (paused_) return;
+     SoundParams p;
+     p.left = left, p.right = right, p.pitch = pitch;
+     p.priority = level_priority(std::max(std::fabs(left), std::fabs(right)));
+-    if (h.id && driver_.note_playing(h.id))
+-        driver_.set_note(h.id, p);
+-    else
+-        h.id = driver_.note_on(h.bank, h.program, p);
++    h.id = driver_.race_send(h.id, h.bank, h.program, p);
+ }
+
+ bool RaceSound::play_effect(const char* name, float level) {
+@@ -203,15 +208,17 @@ bool RaceSound::play_effect(const char* name, float level) {
+     // single notes by their level.
+     p.priority = e->sequence ? 0x7FFFFFFF : level_priority(level);
+     if (e->sequence) return driver_.play_effect(bank, e->index, e->key, p) != 0;
+-    return driver_.note_on(bank, e->index, p) != 0;
++    return driver_.race_send(0, bank, e->index, p, true) != 0;
+ }
+
+ float RaceSound::stream_level(bool racing) const {
+-    if (!(replay_levels() ? options_.replay_music_on : options_.music_on)) return 0;
++    if (music_muted_) return 0;
+     // Prologue's options hold the racing music's level themselves, the constructor's (0x3FFA50) and nothing sets it: 0 in a
+     // race (its races are run without music), 0.9 in a replay (RaceBGMPS2::vf5 0x37E168); its other pieces play at 1.
+     if (mix_->tables.prologue) return !racing ? 1.0f : replay_levels() ? 0.9f : 0.0f;
+-    const float table = library_ ? library_->levels().level(int(options_.mode), sound::VolumeTable::Stream) : 1.0f;
++    // 2CFEE0 / 2D0100 use SDVL column 0 for the playlist and 4 for cues.
++    const auto column = racing ? sound::VolumeTable::Stream : sound::VolumeTable::Jingle;
++    const float table = library_ ? library_->levels().level(int(options_.mode), column) : 1.0f;
+     const float share = previewing_ ? preview_share_ : 1.0f; // (ours: preview_song)
+     return share * (racing ? table * float(replay_levels() ? options_.replay_music : options_.music) / 128.0f : table);
+ }
+@@ -222,7 +229,8 @@ bool RaceSound::play_stream(const char* group, int number, bool racing) {
+     const std::string file = g >= 0 ? library_->stream_file(g, number) : std::string();
+     if (file.empty()) return false;
+     const float level = stream_level(racing);
+-    if (level <= 0) return false;
++    // 2CFEE0, 2D0190. The switch changes the level. TT still
++    // selects a playlist entry and starts the stream at level zero.
+     report_.music = file;
+     if (!music_.play) return false;
+     return music_.play(file, false, level);
+@@ -274,14 +282,13 @@ bool RaceSound::play_song(const RaceSong& s) {
+         ok = play_stream("racing", s.piece, true);
+     } else if (const gt3r::race::CustomSong* c = yours_ ? yours_->song(s.id) : nullptr) {
+         const float level = stream_level(true);
+-        if (level <= 0) return false;
+         report_.music = c->path;
+         trim_ = yours_->gain(s.id);
+         ok = music_.play_file && music_.play_file(c->path, level, trim_);
+     }
+     if (!ok) return false;
+     // (a song changed on the pause waits there, silent)
+-    if ((paused_ || music_held_ || music_muted_) && music_.pause) music_.pause(true);
++    if ((paused_ || music_held_) && music_.pause) music_.pause(true);
+     if (yours_) {
+         yours_->started(s);
+         if (remember_song_) yours_->set_last_song(s);
+@@ -312,7 +319,7 @@ void RaceSound::end_preview(bool resume) {
+     previewing_ = false, preview_share_ = 1.0f;
+     if (music_.stop) music_.stop();
+     racing_ = resume && preview_racing_ && preview_back_.valid() && play_song(preview_back_);
+-    if (music_.pause) music_.pause(paused_ || music_held_ || music_muted_);
++    if (music_.pause) music_.pause(paused_ || music_held_);
+ }
+
+ RaceSong RaceSound::song_at(size_t i) {
+@@ -354,21 +361,25 @@ void RaceSound::start() {
+     if (!replay_ && !started_) start_step_ = recorded_.size();
+     start_signal();
+     if (replay_) return; // (a replay's racing piece: replay())
+-    if (racing_music(kind_)) rolling();
++    rolling();
+ }
+
+-void RaceSound::begin_run(RaceMusic kind, int start, bool as_replay) {
++void RaceSound::begin_run(RaceMusic kind, int start, bool as_replay, bool preview) {
++    as_replay = as_replay || preview;
++    // RaceChallengeBGM (348B30) accepts racing music only in replay.
++    // Its replay finishes with the ordinary goal cue (38CBB8).
++    if (as_replay && kind == RaceMusic::Challenge) kind = RaceMusic::Race;
+     kind_ = kind;
+     started_ = racing_ = replay_ = false;
+     run_as_replay_ = as_replay, first_queued_ = false;
+     first_song_ = {};
+     start_step_ = replay_piece_step_ = SIZE_MAX;
+     heard_.clear(), at_ = 0;
++    report_.music.clear();
+     if (music_.stop) music_.stop();
+-    fade_ = 0;
+-    fade(1.0f, as_replay ? 3.0f : kFadeIn);
+-    // (with the music off nothing is chosen, as play_racing asks no next piece then)
+-    if (as_replay && racing_music(kind) && stream_level(true) > 0) first_song_ = next_racing(), first_queued_ = first_song_.valid();
++    begin_master(as_replay && !preview);
++    music_muted_ = !(as_replay ? options_.replay_music_on : options_.music_on);
++    if (as_replay && racing_music(kind)) first_song_ = next_racing(), first_queued_ = first_song_.valid();
+     intro_ = start == 1 || start == 2;
+     if (intro_) intro();
+     else if (start == -1) rolling();
+@@ -395,11 +406,17 @@ void RaceSound::start_signal() {
+
+ void RaceSound::rolling() {
+     if (racing_) return;
++    // 348B30 / 370EE0 turn the request for group 2 into a stop.
++    if (!racing_music(kind_)) {
++        if (music_.stop) music_.stop();
++        report_.music.clear();
++        return;
++    }
+     if (std::exchange(first_queued_, false)) { // (a recorded race's first piece, chosen as it began)
+         racing_ = play_song(first_song_);
+         return;
+     }
+-    racing_ = play_racing(); // (with the music off nothing plays and no next piece is asked for)
++    racing_ = play_racing();
+ }
+
+ void RaceSound::duck() { fade(designer_shot_ && replay_ ? 0.45f : free_run_duck_ ? 0.2f : 1.0f, 1.0f); }
+@@ -410,13 +427,31 @@ void RaceSound::set_free_run_duck(bool on) {
+     duck();
+ }
+
++void RaceSound::begin_master(bool long_intro) {
++    // 33AC6C..33ACA8, then 2CE814 advances once during setup.
++    dive_ = false;
++    fade_ = 0;
++    fade(1.0f, long_intro ? 3.0f : kFadeIn);
++    step_master();
++}
++
++void RaceSound::step_master() {
++    // 346E68 bakes the fade into 583FC0. Each effects consumer
++    // reads it through 346C70, which applies the fade a second time.
++    const float next = (F(fade_) + F(fade_step_)).host();
++    fade_ = fade_step_ >= 0 ? std::min(next, fade_target_) : std::max(next, fade_target_);
++    const bool replay = replay_levels();
++    const bool on = replay ? options_.replay_effects_on : options_.effects_on;
++    const auto option = gt3r::ee::int_to_f(replay ? options_.replay_effects : options_.effects) * F(1.f / 128);
++    const F table(library_ ? library_->levels().level(int(options_.mode), sound::VolumeTable::Race) : 1.f);
++    mix_->master = on ? (option * F(fade_) * F(fade_) * table).host() : 0.f;
++}
++
+ void RaceSound::replay() {
+     replay_ = true, first_queued_ = false;
+     music_held_ = false;
+     started_ = true;
+-    // A replay's master rises from 0 over 3 s (0x391D98 in the race's modes 2 and 3).
+-    fade_ = 0;
+-    fade(1.0f, 3.0f);
++    begin_master(true);
+     for (auto& c : cars_) c->stop(), c->restart_flames();
+     replay_step_ = 0;
+     racing_ = false;
+@@ -438,10 +473,11 @@ void RaceSound::replay() {
+     if (replay_first_.valid()) racing_ = play_song(replay_first_);
+ }
+
+-void RaceSound::finish() {
++void RaceSound::finish(int test_code) {
+     racing_ = false;
++    report_.music.clear();
+     if (music_.stop) music_.stop();
+-    play_stream(race_goal_group(kind_), 0, false);
++    play_stream(race_goal_group(kind_, test_code), 0, false);
+ }
+
+ void RaceSound::refueling(bool on) {
+@@ -458,18 +494,18 @@ void RaceSound::contact(size_t car, int kind, float force) {
+
+ void RaceSound::set_music_on(bool on) {
+     music_held_ = !on;
+-    if (music_.pause) music_.pause(paused_ || music_held_ || music_muted_);
++    if (music_.pause) music_.pause(paused_ || music_held_);
+ }
+
+ void RaceSound::set_music_muted(bool muted) {
+-    music_muted_ = muted;
+-    if (music_.pause) music_.pause(paused_ || music_held_ || music_muted_);
++    if (std::exchange(music_muted_, muted) == muted) return;
++    if (music_.set_level) music_.set_level(stream_level(racing_));
+ }
+
+ void RaceSound::pause(bool paused) {
+     if (paused == paused_) return;
+     paused_ = paused;
+-    if (music_.pause) music_.pause(paused || music_held_ || music_muted_);
++    if (music_.pause) music_.pause(paused || music_held_);
+     if (paused) {
+         for (auto& c : cars_) c->stop();
+         quiet_course();
+@@ -478,7 +514,7 @@ void RaceSound::pause(bool paused) {
+
+ void RaceSound::quiet_course() {
+     const auto off = [&](Held& h) {
+-        if (h.id) driver_.note_off(h.id), h.id = 0;
++        if (h.id) driver_.race_stop(h.id), h.id = 0;
+     };
+     for (Held& h : ambience_) off(h);
+     for (Held& h : tunnel_) off(h);
+@@ -494,15 +530,11 @@ void RaceSound::stop() {
+
+ void RaceSound::update(std::span<const CarSoundState> states, const SoundListener& camera, int target) {
+     if (paused_) return;
+-    // The master level. In a replay the duck is asked for every step (RaceBase virtual 75): the
+-    // step toward it is worked out again from where the master is.
+-    if (replay_) duck();
+-    if (mix_->tables.prologue) fade_ = fade_target_ = 1.0f; // (Prologue's master has no fade and no duck: [0x50397C] is 1)
+-    fade_ = fade_ < fade_target_ ? std::min(fade_ + fade_step_, fade_target_) : std::max(fade_ - fade_step_, fade_target_);
+-    const float table = library_ ? library_->levels().level(int(options_.mode), sound::VolumeTable::Race) : 1.0f;
+-    const bool on = replay_levels() ? options_.replay_effects_on : options_.effects_on;
+-    const float option = !on ? 0.0f : mix_->tables.option_level ? float(replay_levels() ? options_.replay_effects : options_.effects) / 128.0f : 1.0f;
+-    mix_->master = option * fade_ * table;
++    // 33C20C..33C278, 346D88. The replay target is recalculated
++    // on every active step. 42B9C8 disables narration in TT.
++    if (replay_) duck(); // GT4R plays its recorded audio frames via replay().
++    else if (replay_levels()) fade(dive_ ? F::raw(0x3ee66666).host() : 1.0f, 1.0f);
++    step_master();
+     const float master = mix_->master;
+
+     // The cars.
+@@ -532,6 +564,7 @@ void RaceSound::update(std::span<const CarSoundState> states, const SoundListene
+                      double(r.turbine), double(r.whine), double(r.cabin), double(wheel), note < 0 ? "-" : CarSound::wheel_note_name(note), double(s.speed), s.clutch,
+                      double(s.gear_ratio), double(s.throttle));
+         }
++        if (s.ghost_distance) places.emplace_back(3 - s.rank, *s.ghost_distance);
+     }
+     ++log_step_;
+
+@@ -547,7 +580,9 @@ void RaceSound::update(std::span<const CarSoundState> states, const SoundListene
+         at.position = from.position, at.velocity = from.velocity, at.right = from.right;
+         if (ground_) {
+             sim::GroundHit hit;
+-            if (ground_->under(from.position, hit)) at.road_flags = hit.flags;
++            // 34EC14 uses the eye at sp+40. The y+5 copy at sp+F0
++            // is never passed to the triangle query.
++            if (ground_->cast_down(from.position, hit)) at.road_flags = hit.flags;
+         }
+         listeners.push_back(at);
+     }
+@@ -564,11 +599,11 @@ void RaceSound::update(std::span<const CarSoundState> states, const SoundListene
+     send(heri_, helicopter_ ? 1.0f : 0.0f, helicopter_ ? 1.0f : 0.0f, 1);
+     send(refueling_, refueling_on_ ? master : 0.0f, refueling_on_ ? master : 0.0f, 1);
+     report_.tunnel1 = t1, report_.tunnel2 = t2, report_.reverb = course_.reverb();
+-    const s16 depth = s16(course_.reverb() * 32767.0f);
++    const s16 depth = s16(gt3r::ee::to_int(gt3r::ee::F(course_.reverb()) * gt3r::ee::F(32767.0f)));
+     mixer_.set_reverb_depth(depth, depth);
+
+     // The racing music: the playlist's next piece when one ends.
+-    if (racing_ && !music_held_ && !music_muted_ && music_.playing && !music_.playing()) play_racing();
++    if (racing_ && !music_held_ && music_.playing && !music_.playing()) play_racing();
+     // Ours: one of the player's songs eased to its measured gain once that lands (6 dB a second).
+     if (racing_ && song_.yours() && yours_ && music_.set_trim) {
+         if (const float target = yours_->gain(song_.id); target != trim_) {
+--- a/stream_voices.h
++++ b/stream_voices.h
+@@ -47,6 +47,8 @@ public:
+     void stop();
+     // The race's pause: the voices hold where they are, silent.
+     void pause(bool paused);
++    void set_mono(bool mono);
++    void set_level(float level); // keep the stream and its marker clock running
+     // True from play() on while the piece sounds (with set_async_start(), also while its start is read).
+     bool playing() const;
+     // Ours: the first seconds read on the loader's thread (the app; the tests render the voices by hand
+@@ -69,6 +71,10 @@ public:
+
+     // The SPU2 level of a stream's voice at `level` (the saved states' 4416 for 0.26953125).
+     static s16 voice_level(float level);
++    // PBGM's per-speaker SPU2 register for one side of a stereo piece.
++    static s16 speaker_level(s16 level, int voice, int speaker, bool mono) {
++        return mono ? s16(level >> 1) : voice == speaker ? level : 0;
++    }
+
+ private:
+     // One piece, shared with its loader.
+@@ -90,14 +96,21 @@ private:
+         s16 level[2] = {0, 0};             // each voice's level on its side
+         u16 pitch = 0x1000;
+         int sides = 0;
+-        bool mono = false; // a one-sided piece: one voice on both sides
++        bool output_mono = false; // PBGM command 9, independent of the source's channel count
++        s16 gain(int voice, int speaker) const {
++            // TT IOP PBGM callback: halve each stereo voice after quantization.
++            if (sides == 1) return level[voice];
++            return speaker_level(level[voice], voice, speaker, output_mono);
++        }
+         double blocks_per_second = 0;
+     };
+     void reap(bool all);
++    void update_gains(Piece& p); // piece locked
+
+     gt3r::VoiceMixer& mixer_;
+     gt3r::Vfs& vfs_;
+     std::shared_ptr<Piece> piece_;
++    bool output_mono_ = false;
+     bool async_start_ = false;
+     std::thread loader_;
+     struct Retired {
+--- a/stream_voices.cpp
++++ b/stream_voices.cpp
+@@ -3,6 +3,7 @@
+ #include "base/log.h"
+ #include "formats/ads.h"
+ #include "gt4r/audio/sound_driver.h"
++#include "gt4r/audio/sound_library.h"
+ #include "gt4r/formats/sound/inst_bank.h"
+ #include "vfs/vfs.h"
+
+@@ -123,10 +124,10 @@ bool StreamVoices::play(const std::string& path, bool repeat, float level) {
+     };
+     const s16 v = voice_level(level);
+     piece->level[0] = piece->level[1] = v;
++    piece->output_mono = output_mono_;
+     // Takes the opened piece's shape (with the piece's lock held).
+     const auto shape = [](Piece& p, const Opened& o) {
+         p.pitch = o.pitch;
+-        p.mono = o.sides == 1;
+         p.sides = int(o.sides);
+         p.blocks_per_second = o.blocks_per_second;
+         p.streamed = o.first < o.blocks;
+@@ -139,8 +140,8 @@ bool StreamVoices::play(const std::string& path, bool repeat, float level) {
+             vp.data = o.side[size_t(c)];
+             vp.start = 0;
+             vp.pitch = held ? 0 : p.pitch;
+-            vp.vol_l = held ? 0 : p.mono || c == 0 ? p.level[c] : 0;
+-            vp.vol_r = held ? 0 : p.mono || c == 1 ? p.level[c] : 0;
++            vp.vol_l = held ? 0 : p.gain(c, 0);
++            vp.vol_r = held ? 0 : p.gain(c, 1);
+             vp.adsr1 = kAdsr1, vp.adsr2 = kAdsr2;
+             vp.reverb = false;
+             vp.priority = 0; // (the stream's voices are its own, never another sound's)
+@@ -148,6 +149,9 @@ bool StreamVoices::play(const std::string& path, bool repeat, float level) {
+             p.voice[c] = key_stream_voice(mixer_, c, vp);
+         }
+         p.started = p.clock();
++        if (sound_log() && p.sides == 2)
++            LOG_INFO("Sound: stream routing=%s L=%d/%d R=%d/%d%s", p.output_mono ? "mono" : "stereo",
++                     p.gain(0, 0), p.gain(0, 1), p.gain(1, 0), p.gain(1, 1), held ? " held" : "");
+         return p.voice[0].valid();
+     };
+
+@@ -237,6 +241,31 @@ bool StreamVoices::play(const std::string& path, bool repeat, float level) {
+     return true;
+ }
+
++void StreamVoices::set_level(float level) {
++    if (!piece_) return;
++    Piece& p = *piece_;
++    std::lock_guard<std::mutex> lock(p.m);
++    const s16 v = voice_level(level);
++    p.level[0] = p.level[1] = v;
++    update_gains(p);
++}
++
++void StreamVoices::set_mono(bool mono) {
++    if (output_mono_ == mono) return;
++    output_mono_ = mono;
++    if (!piece_) return;
++    Piece& p = *piece_;
++    std::lock_guard<std::mutex> lock(p.m);
++    p.output_mono = mono;
++    update_gains(p);
++}
++
++void StreamVoices::update_gains(Piece& p) {
++    if (p.held) return;
++    for (int c = 0; c < p.sides; ++c)
++        if (p.voice[c].valid()) mixer_.set_volume(p.voice[c], p.gain(c, 0), p.gain(c, 1));
++}
++
+ void StreamVoices::pause(bool paused) {
+     if (!piece_) return;
+     Piece& p = *piece_;
+@@ -254,7 +283,7 @@ void StreamVoices::pause(bool paused) {
+             mixer_.set_pitch(p.voice[c], 0);
+         } else {
+             mixer_.set_pitch(p.voice[c], p.pitch);
+-            mixer_.set_volume(p.voice[c], p.mono || c == 0 ? p.level[c] : 0, p.mono || c == 1 ? p.level[c] : 0);
++            mixer_.set_volume(p.voice[c], p.gain(c, 0), p.gain(c, 1));
+         }
+     }
+ }
+--- a/menu_sound.h
++++ b/menu_sound.h
+@@ -43,6 +43,7 @@ struct StreamPlayer {
+     // (its loudness gain, your_music.h) at `level`; and the playing song's trim changed while it plays.
+     std::function<bool(const std::string& path, float level, float trim)> play_file;
+     std::function<void(float trim)> set_trim;
++    std::function<void(float level)> set_level;
+ };
+
+ // Ours: a mod's recording of a piece of the sequenced music, which plays in its place (MenuSound::set_recordings): a file
+--- a/app_sound.cpp
++++ b/app_sound.cpp
+@@ -61,6 +61,10 @@ StreamPlayer stream_player(gt3r::AudioEngine& audio, gt3r::Vfs& vfs, StreamVoice
+         return ok;
+     };
+     p.set_trim = [&audio](float trim) { audio.set_stream_trim(trim); };
++    p.set_level = [&audio, voices, engine_is_ours](float level) {
++        if (voices) voices->set_level(level);
++        if (engine_is_ours()) audio.set_stream_level(stream_request(level));
++    };
+     return p;
+ }
+
+--- a/course_sound.cpp
++++ b/course_sound.cpp
+@@ -1,5 +1,7 @@
+ #include "gt4r/audio/course_sound.h"
+
++#include "base/ee_float.h"
++#include "gt4r/sim/ground.h"
+ #include <algorithm>
+ #include <cmath>
+
+@@ -7,13 +9,14 @@ namespace gt4r::audio {
+
+ namespace {
+
+-constexpr float kRise = 1.0f / 120.0f, kFall = 1.0f / 180.0f; // a gated emitter's gain a step
+-constexpr float kPrologueStep = 1.0f / 60.0f;                  // Prologue's, both ways (0x40FE80)
+-constexpr float kNextCar = 0.8f;                              // each further car between the gates
++using gt3r::ee::F;
++constexpr F kRise = F::raw(0x3c088888), kFall = F::raw(0x3bb60b60);
++constexpr F kPrologueStep = F::raw(0x3c888888);
++constexpr F kNextCar = F::raw(0x3f4ccccc);
+ constexpr float kNear = 32.0f;                                // full level inside this distance
+ constexpr float kSound = 331.45f;                             // m/s
+ constexpr float kHalfPi = 1.5707963f;
+-constexpr float kReverbStep = 1.0f / 36.0f;
++constexpr F kReverbStep = F::raw(0x3ce38e3a);
+
+ float dot(const race::Vec3& a, const race::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+@@ -37,6 +40,22 @@ bool CourseSound::empty() const {
+     return true;
+ }
+
++// 41F700 -> 41EF60. Resolve both crowd gates through 384F38, the
++// same triangle and checkpoint quad query used by a riding bike.
++void CourseSound::load(const gt3r::sound::CrssData& data, const sim::RoadGround* ground) {
++    auto distance = [ground](const race::Vec3& p, float* d) {
++        if (!ground) return false;
++        const F point[] = {F(p.x), F(p.y), F(p.z)};
++        // A course emitter calls 384F38 directly. The bike caller
++        // first searches from high above the road when its hint is stale.
++        sim::GroundHit hit;
++        if (!ground->query(point, hit)) return false;
++        *d = ground->course_distance(point, hit.cluster << 16).host();
++        return *d != 0.0f;
++    };
++    load(data, distance, ground ? ground->road().length : 0.0f);
++}
++
+ void CourseSound::load(const gt3r::sound::CrssData& data, const std::function<bool(const race::Vec3&, float*)>& distance, float length) {
+     clear();
+     for (int c = 0; c < kChannels && c < gt3r::sound::CrssData::kChannels; ++c)
+@@ -44,7 +63,7 @@ void CourseSound::load(const gt3r::sound::CrssData& data, const std::function<bo
+             Emitter e;
+             e.src = src;
+             float a = 0, b = 0;
+-            if (src.gated() && distance && distance({src.gate_a[0], src.gate_a[1], src.gate_a[2]}, &a) &&
++            if ((c == Crowds || c == Cheer) && src.gated() && distance && distance({src.gate_a[0], src.gate_a[1], src.gate_a[2]}, &a) &&
+                 distance({src.gate_b[0], src.gate_b[1], src.gate_b[2]}, &b)) {
+                 // The shorter way between the gates, which may cross the line (hi < lo).
+                 float lo = std::min(a, b), hi = std::max(a, b);
+@@ -56,35 +75,41 @@ void CourseSound::load(const gt3r::sound::CrssData& data, const std::function<bo
+ }
+
+ void CourseSound::update(const std::vector<Listener>& listeners, const std::vector<float>& car_distances) {
+-    for (auto& list : lists_)
++    // 34E970 -> 41F768 calls every emitter once per camera.
++    auto advance = [&](auto& list) {
+         for (Emitter& e : list) {
+             if (e.lo == e.hi) {
+                 e.gain = 1.0f;
+                 continue;
+             }
+-            float target = 0, w = 1.0f;
++            F target{}, w(1.0f);
+             for (float d : car_distances) {
+                 const bool inside = e.lo <= e.hi ? d >= e.lo && d <= e.hi : d >= e.lo || d <= e.hi;
+                 if (inside) target += w;
+-                w *= kNextCar;
++                w = w * kNextCar;
+             }
+-            target = std::min(target, 1.0f);
+-            e.gain = e.gain < target ? std::min(e.gain + (prologue_ ? kPrologueStep : kRise), target)
+-                                     : std::max(e.gain - (prologue_ ? kPrologueStep : kFall), target);
++            target = std::min(target, F(1.0f));
++            const F gain(e.gain);
++            const F next = target < gain ? gain - std::min(gain - target, prologue_ ? kPrologueStep : kFall)
++                                         : gain + std::min(target - gain, prologue_ ? kPrologueStep : kRise);
++            e.gain = next.host();
+         }
++    };
+
+     out_ = {};
+     tunnel1_ = tunnel2_ = 0;
+     float target = 0.125f;
+     for (const Listener& at : listeners) {
+         for (int c = 0; c < kChannels; ++c) {
+-            const auto& list = lists_[size_t(c)];
++            auto& list = lists_[size_t(c)];
++            advance(list);
+             Out& o = out_[size_t(c)];
+             if (list.empty()) continue;
+             if (c == Air || c == City) {
+                 const Emitter& e = list.front();
+-                const float level = prologue_ ? 1.0f : e.src.points.empty() ? 0.0f : e.src.points.front().weight * e.gain;
+-                o.left += level, o.right += level;
++                const float level = prologue_ ? 1.0f : e.src.points.empty() ? 0.0f : e.src.points.front().weight;
++                // 34ED54 overwrites these two sources after both views.
++                o.left = o.right = level;
+                 continue;
+             }
+             float doppler_sum = 0;
+@@ -120,7 +145,8 @@ void CourseSound::update(const std::vector<Listener>& listeners, const std::vect
+     }
+     if (listeners.size() > 1) target = 0.125f;
+     target_ = target;
+-    reverb_ = reverb_ < target ? std::min(reverb_ + kReverbStep, target) : std::max(reverb_ - kReverbStep, target);
++    const F depth(reverb_);
++    reverb_ = (depth + std::clamp(F(target) - depth, -kReverbStep, kReverbStep)).host();
+ }
+
+ } // namespace gt4r::audio
+--- a/course_sound.h
++++ b/course_sound.h
+@@ -22,6 +22,7 @@
+ #include <functional>
+ #include <vector>
+
++namespace gt4r::sim { class RoadGround; }
+ namespace gt4r::audio {
+
+ class CourseSound {
+@@ -43,6 +44,7 @@ public:
+
+     // `distance(p, &d)`: the course distance of a point, false off the road; `length`: a lap.
+     void load(const gt3r::sound::CrssData& data, const std::function<bool(const race::Vec3&, float*)>& distance, float length);
++    void load(const gt3r::sound::CrssData& data, const sim::RoadGround* ground);
+     void clear();
+     bool empty() const;
+
+--- a/sound_driver.cpp
++++ b/sound_driver.cpp
+@@ -30,7 +30,12 @@ int SoundDriver::q14(float v) { return std::clamp(int(v * 16383.0f), -0x4000, kF
+
+ // A held note's side gain: the game keeps it in 16 bits, so it may pass 1 (the level is held
+ // to the voice's range after the tone's volume is taken) up to just under 2.
+-int SoundDriver::note_gain(float v) { return std::clamp(int(v * 16383.0f), -0x8000, 0x7FFF); }
++int SoundDriver::note_gain(float v) {
++    // TT 42DE08, 42DE14. Even unity lands one word below 0x3FFF
++    // after the EE multiply and conversion to an integer.
++    using gt3r::ee::F;
++    return std::clamp(gt3r::ee::to_int(F(v) * F::raw(0x467ffc00)), -0x8000, 0x7FFF);
++}
+
+ SoundDriver::SoundDriver(gt3r::VoiceMixer& mixer) : mixer_(mixer) {
+     master_.fill(kFull);
+@@ -720,6 +725,10 @@ void SoundDriver::effect_note_on(Effect& e, int program, int key, int velocity)
+
+ u32 SoundDriver::note_on(std::shared_ptr<const sound::InstBank> bank, int program, const SoundParams& p) {
+     std::lock_guard lock(mutex_);
++    return start_note(std::move(bank), program, p);
++}
++
++u32 SoundDriver::start_note(std::shared_ptr<const sound::InstBank> bank, int program, const SoundParams& p) {
+     const Program* g = bank ? bank->program(program) : nullptr;
+     if (!g || g->tones.empty() || g->tones[0].empty()) return 0;
+     const Tone& tone = g->tones[0];
+@@ -744,6 +753,10 @@ u32 SoundDriver::note_on(std::shared_ptr<const sound::InstBank> bank, int progra
+
+ void SoundDriver::set_note(u32 id, const SoundParams& p) {
+     std::lock_guard lock(mutex_);
++    update_note(id, p);
++}
++
++void SoundDriver::update_note(u32 id, const SoundParams& p) {
+     for (Voice& v : voices_)
+         if (v.kind == Kind::Note && v.owner == id) {
+             v.gain_l = note_gain(p.left);
+@@ -755,6 +768,80 @@ void SoundDriver::set_note(u32 id, const SoundParams& p) {
+         }
+ }
+
++// TT 4C4FE8. Free records win in index order. When full, only
++// replace a strictly quieter record, keeping the first in a tie.
++// The hardware voice allocator has a different rule for ties.
++u32 SoundDriver::race_send(u32 id, const std::shared_ptr<const sound::InstBank>& bank,
++                           int program, const SoundParams& p, bool once) {
++    std::lock_guard lock(mutex_);
++    if (!bank || program < 0) return 0;
++    RaceNote* pick = nullptr;
++    s32 lowest = p.priority;
++    for (RaceNote& n : race_notes_) {
++        if (id && n.id == id) {
++            n.params = p;
++            return id;
++        }
++        if (!n.id) {
++            if (!pick || pick->id) pick = &n;
++            if (!id) break;
++        } else if ((!pick || pick->id) && n.params.priority < lowest) {
++            lowest = n.params.priority;
++            pick = &n;
++        }
++    }
++    if (!pick) return 0;
++    if (pick->voice) release(Kind::Note, pick->voice, false);
++    if (!next_id_) ++next_id_;
++    *pick = {next_id_++, 0, bank, program, p, once};
++    return pick->id;
++}
++
++SoundDriver::RaceSend SoundDriver::race_input(unsigned record) const {
++    std::lock_guard lock(mutex_);
++    const RaceNote& n = race_notes_.at(record);
++    return {n.bank, n.program, n.params, n.once};
++}
++
++void SoundDriver::race_stop(u32 id) {
++    if (!id) return;
++    std::lock_guard lock(mutex_);
++    for (RaceNote& n : race_notes_) if (n.id == id) {
++        if (n.voice) release(Kind::Note, n.voice, false);
++        n = {};
++        return;
++    }
++}
++
++int SoundDriver::race_record(u32 id, int* voice_slot) const {
++    if (voice_slot) *voice_slot = -1;
++    if (!id) return -1;
++    std::lock_guard lock(mutex_);
++    for (size_t i = 0; i < race_notes_.size(); ++i) {
++        const RaceNote& n = race_notes_[i];
++        if (n.id != id) continue;
++        if (voice_slot && n.voice)
++            for (const Voice& v : voices_)
++                if (v.kind == Kind::Note && v.owner == n.voice && mixer_.playing(v.id)) *voice_slot = v.slot;
++        return int(i);
++    }
++    return -1;
++}
++
++// 4C4E90 -> 4C4818. Iterate in record order, even when the game
++// thread submits sends in a different order. A one-shot gives its
++// record back after this attempt. Its voice keeps playing.
++void SoundDriver::tick_race_notes() {
++    for (RaceNote& n : race_notes_) {
++        if (!n.id) continue;
++        if (n.voice && owns_voice(Kind::Note, n.voice))
++            update_note(n.voice, n.params);
++        else
++            n.voice = start_note(n.bank, n.program, n.params);
++        if (n.once) n = {};
++    }
++}
++
+ void SoundDriver::note_off(u32 id) {
+     std::lock_guard lock(mutex_);
+     release(Kind::Note, id, false);
+@@ -772,6 +859,7 @@ void SoundDriver::update() {
+     age_slots();
+     for (Effect& e : effects_) tick_effect(e);
+     tick_music();
++    tick_race_notes();
+     update_voices();
+     std::erase_if(notes_, [&](const Note& n) { return !owns_voice(Kind::Note, n.id); });
+ }
+@@ -790,6 +878,7 @@ float SoundDriver::volume(Kind kind) const {
+
+ void SoundDriver::set_mono(bool mono) {
+     std::lock_guard lock(mutex_);
++    if (mono_ == mono) return;
+     mono_ = mono;
+     for (Voice& v : voices_) v.dirty = true;
+ }
+@@ -801,6 +890,7 @@ void SoundDriver::stop_all() {
+     for (int i = 0; i < int(slots_.size()); ++i)
+         if (slots_[size_t(i)].busy) mixer_.stop(slots_[size_t(i)].id), release_slot(i);
+     notes_.clear();
++    race_notes_ = {};
+     music_.state = 0;
+     music_.number = -1;
+     for (Effect& e : effects_) e.state = 0;
+--- a/sound_driver.h
++++ b/sound_driver.h
+@@ -108,12 +108,27 @@ public:
+     bool effect_playing(u32 id) const; // events left, or notes still sounding
+
+     // --- held notes ---
++    static int note_gain(float v);
+     // Keys the program's first tone at key 60; 0 when the program is empty or no voice is free.
+     u32 note_on(std::shared_ptr<const sound::InstBank> bank, int program, const SoundParams& p = {});
+     void set_note(u32 id, const SoundParams& p);
+     void note_off(u32 id);
+     bool note_playing(u32 id) const;
+
++    // TT 42DDB8. Race sends name a note record, even if the program
++    // has no tone or the mixer has no available voice this frame.
++    u32 race_send(u32 id, const std::shared_ptr<const sound::InstBank>& bank, int program,
++                  const SoundParams& p, bool once = false);
++    void race_stop(u32 id);
++    int race_record(u32 id, int* voice_slot = nullptr) const;
++    struct RaceSend {
++        std::shared_ptr<const sound::InstBank> bank;
++        int program = -1;
++        SoundParams params;
++        bool once = false;
++    };
++    RaceSend race_input(unsigned record) const;
++
+     // A kind's master volume, 0..1 (1 at start).
+     void set_volume(Kind kind, float v);
+     float volume(Kind kind) const;
+@@ -247,7 +262,6 @@ private:
+     Effect* effect(u32 id);
+     const Effect* effect(u32 id) const;
+     static int q14(float v);
+-    static int note_gain(float v);
+
+     gt3r::VoiceMixer& mixer_;
+     mutable std::mutex mutex_;
+@@ -258,6 +272,17 @@ private:
+     Music music_;
+     std::array<Effect, kEffectSequences> effects_{};
+     std::vector<Note> notes_;
++    struct RaceNote {
++        u32 id = 0, voice = 0;
++        std::shared_ptr<const sound::InstBank> bank;
++        int program = -1;
++        SoundParams params;
++        bool once = false;
++    };
++    std::array<RaceNote, 48> race_notes_{};
++    u32 start_note(std::shared_ptr<const sound::InstBank> bank, int program, const SoundParams& p);
++    void update_note(u32 id, const SoundParams& p);
++    void tick_race_notes();
+     std::array<int, 8> master_{};
+     bool mono_ = false;
+     u32 next_id_ = 1;
+--- a/app_sound.h
++++ b/app_sound.h
+@@ -44,6 +44,11 @@ public:
+     AppSound(const AppSound&) = delete;
+     AppSound& operator=(const AppSound&) = delete;
+
++    // TT 42DC98 sends the output choice to both the driver and PBGM.
++    void set_mono(bool mono) {
++        driver_.set_mono(mono);
++        stream_voices_.set_mono(mono);
++    }
+     SoundDriver& driver() { return driver_; }
+     MenuSound& menu() { return menu_; }
+     SoundLibrary& library() { return *library_; }
+--- a/race_playlist.cpp
++++ b/race_playlist.cpp
+@@ -61,7 +61,9 @@ void RacePlaylist::build() {
+         (void)found;
+         if (rows_[at].order < 0) rows_[at].order = order++;
+     }
+-    seed_ = u16(int(random.next01() * 65536.0f));
++    // TT 3FE948 and Online 314270 use 0x47000000. The host music
++    // library keeps its own sequence when it builds a custom order.
++    seed_ = u16(int(random.next01() * (online_test_ ? 32768.0f : 65536.0f)));
+ }
+
+ int RacePlaylist::next() {

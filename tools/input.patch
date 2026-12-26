@@ -1,0 +1,312 @@
+--- a/key_config.h
++++ b/key_config.h
+@@ -20,11 +20,11 @@
+ using gt3r::u8;
+ 
+ // What an axis does (the program's table 0x622E08: their names).
+-enum class AxisAction : s8 { None = -1, Steer, ShiftDown, ShiftUp, Accel, Brake, SideBrake, ReverseGear, Count };
++enum class AxisAction : s8 { None = -1, Steer, ShiftDown, ShiftUp, Accel, Brake, SideBrake, ReverseGear, RiderFore, RiderAft, Count };
+ // What a button does (0x622E28).
+ enum class ButtonAction : s8 {
+     None = -1, SteerLeft, SteerRight, ShiftDown, ShiftUp, Accel, Brake, SideBrake, ReverseGear, Special, PlayView, BackView,
+-    FrontView, RearView, LeftView, RightView, LicenseBestLine, Ghost, Pause, Count
++    FrontView, RearView, LeftView, RightView, LicenseBestLine, Ghost, Pause, RiderFore, RiderAft, Count
+ };
+ // Their names ("ANALOG_STEER", "BUTTON_ACCEL"); "" for None. The other way: None for an unknown name.
+ std::string_view axis_action_name(AxisAction a);
+--- a/key_config.cpp
++++ b/key_config.cpp
+@@ -8,11 +8,13 @@
+ namespace {
+ 
+ constexpr std::array<std::string_view, size_t(AxisAction::Count)> kAxisActions{
+-    "ANALOG_STEER", "ANALOG_SHIFTDOWN", "ANALOG_SHIFTUP", "ANALOG_ACCEL", "ANALOG_BRAKE", "ANALOG_SIDEBRAKE", "ANALOG_REVERSEGEAR"};
++    "ANALOG_STEER", "ANALOG_SHIFTDOWN", "ANALOG_SHIFTUP", "ANALOG_ACCEL", "ANALOG_BRAKE", "ANALOG_SIDEBRAKE", "ANALOG_REVERSEGEAR",
++    "ANALOG_RIDER_FORE", "ANALOG_RIDER_AFT"};
+ constexpr std::array<std::string_view, size_t(ButtonAction::Count)> kButtonActions{
+     "BUTTON_LSTEER",   "BUTTON_RSTEER",   "BUTTON_SHIFTDOWN", "BUTTON_SHIFTUP",   "BUTTON_ACCEL",     "BUTTON_BRAKE",
+     "BUTTON_SIDEBRAKE", "BUTTON_REVERSEGEAR", "BUTTON_SPECIAL", "BUTTON_PLAYVIEW", "BUTTON_BACKVIEW", "BUTTON_FRONTVIEW",
+-    "BUTTON_REARVIEW", "BUTTON_LEFTVIEW", "BUTTON_RIGHTVIEW", "BUTTON_LICENCE_BEST_LINE", "BUTTON_GHOST", "BUTTON_PAUSE"};
++    "BUTTON_REARVIEW", "BUTTON_LEFTVIEW", "BUTTON_RIGHTVIEW", "BUTTON_LICENCE_BEST_LINE", "BUTTON_GHOST", "BUTTON_PAUSE",
++    "BUTTON_RIDER_FORE", "BUTTON_RIDER_AFT"};
+ 
+ constexpr std::string_view kPadAxes[] = {"LX", "LY", "RX", "RY", "LXF", "LXL", "LYF", "LYL", "RXF", "RXL", "RYF", "RYL"};
+ constexpr std::string_view kPadButtons[] = {"LEFT", "RIGHT", "UP", "DOWN", "TRIANGLE", "CIRCLE", "CROSS", "SQUARE",
+@@ -71,9 +73,12 @@
+     c.preset = s8(preset != 0 ? preset : 1);
+     switch (d) {
+     case Device::DualShock2:
+-        c.axes = {s8(AxisAction::Steer), none, none, none, none, none, none, none, none, none, s8(AxisAction::Accel), s8(AxisAction::Brake)};
+-        c.buttons = {b(B::SteerLeft), b(B::SteerRight), b(B::Ghost), none, b(B::ReverseGear), b(B::SideBrake), b(B::Accel), b(B::Brake),
+-                     b(B::BackView), b(B::Special), b(B::ShiftDown), b(B::ShiftUp), none, b(B::LicenseBestLine), b(B::Pause), b(B::PlayView)};
++        // SCUS-97502 404AC8. The two rider controls have distinct
++        // axis and button IDs in the same 32-byte controller block.
++        c.axes = {s8(AxisAction::Steer), none, none, none, none, none, s8(AxisAction::RiderFore), s8(AxisAction::RiderAft),
++                  none, none, s8(AxisAction::Accel), s8(AxisAction::Brake)};
++        c.buttons = {b(B::SteerLeft), b(B::SteerRight), b(B::RiderFore), b(B::RiderAft), b(B::ReverseGear), b(B::BackView), b(B::Accel), b(B::Brake),
++                     b(B::ShiftDown), b(B::ShiftUp), b(B::Special), b(B::SideBrake), none, b(B::Ghost), b(B::Pause), b(B::PlayView)};
+         break;
+     case Device::Cougar:
+         c.axes = {s8(AxisAction::Steer), s8(AxisAction::Accel), s8(AxisAction::Brake)};
+--- a/player_controls.h
++++ b/player_controls.h
+@@ -8,7 +8,7 @@
+ //   the player binds them in Controls.
+ // - "original": the pad as the console's DualShock 2, its buttons doing what a new game's Key Configuration has them do.
+ // A steering wheel is the console's Driving Force Pro (or a GT FORCE), its buttons as a new game has them, either way.
+-// The Key Configuration a saved game keeps is never read: the buttons are Controls' to set.
++// Classic always uses the stock TT layout. Host bindings belong to the Controls page.
+ // What differs from the console, here: the sticks' fineness and dead zone, the triggers' travel, a wheel's rotation.
+ 
+ #include "gt4r/input/race_input.h"
+@@ -41,7 +41,7 @@
+ // default on a pad's R1, a keyboard's F and a wheel's R2 button (joy.button6 on the usual USB wheels), where the Driving Force Pro's own layout has it. Pressed,
+ // it presses the key the player's button configuration gives Special (the Driving Force Pro's R2, the Driving Force's R1, the
+ // DualShock 2's R1), so the game reads it as its own.
+-constexpr size_t kNitrousControl = 0;
++constexpr size_t kNitrousControl = 0, kRiderFore = 1, kRiderAft = 2;
+ // Named and given its default; before the bindings are loaded.
+ void register_extra_controls();
+ // The control held on the player's pads.
+@@ -49,7 +49,7 @@
+ 
+ // The original layout's buttons as Custom race controls: an edit of a race control under "original" makes the custom race
+ // sets from the menu bindings, each going to the race control that does what its pad button or stick does in the original
+-// layout (a new game's DualShock 2 configuration, read through modern_input's meanings): R1's inputs to Nitrous, the right
++// layout (TT's DualShock 2 defaults, read through modern_input's meanings): L2 normally tucks, the right
+ // stick's up and down halves to the pedals, Select's to Change view; an input whose button does nothing there is dropped.
+ // Start pauses either way. Before the bindings are loaded.
+ void register_original_race_copy();
+--- a/player_controls.cpp
++++ b/player_controls.cpp
+@@ -84,6 +84,30 @@
+ 
+ void translate_config(gt3r::IniDocument& ini) {
+     split_nitrous(ini);
++    // Early TT builds read the left stick directly as well as reading
++    // the rider bindings. Preserve that axis once in old custom profiles.
++    // Explicit assignments take precedence, including after later edits.
++    if (!ini.get("input", "tt_rider_axes")) {
++        using Half = gt3r::InputSource::Half;
++        for (const char* section : {"player1.race", "player2.race", "player1.joystick.race", "player2.joystick.race"}) {
++            const auto y = ini.get(section, "LY");
++            if (!y) continue;
++            const auto axis = gt3r::Binding::parse_line("LY", *y);
++            for (size_t id : {kRiderFore, kRiderAft}) {
++                const auto key = gt3r::extra_control(id).to_string();
++                if (ini.get(section, key)) continue;
++                std::string inputs;
++                for (auto b : axis) {
++                    if (!b.source.is_analog() || b.source.half != Half::Full || b.options.pedal) continue;
++                    b.source.half = id == kRiderFore ? Half::Negative : Half::Positive;
++                    b.options.threshold = 0.5f;
++                    if (!inputs.empty()) inputs += " | ";
++                    inputs += b.source_with_options();
++                }
++                if (!inputs.empty()) ini.set(section, key, inputs);
++            }
++        }
++    }
+     constexpr std::pair<const char*, const char*> kWords[] = {{"player1", "race"}, {"player1", "rumble"}, {"player2", "race"}, {"player2", "rumble"}, {"ffb", "wheel_mode"}};
+     for (const auto& [section, key] : kWords)
+         if (const auto v = ini.get(section, key); v && *v == "original") ini.set(section, key, engine_word(*v));
+@@ -91,6 +115,7 @@
+ 
+ void save_config(const gt3r::InputManager& input, gt3r::IniDocument& ini) {
+     input.save(ini);
++    ini.set("input", "tt_rider_axes", "on");
+     ini.set("input", "nitrous_control", "on"); // (its binding sets have Nitrous as its own control: split_nitrous)
+     constexpr std::pair<const char*, const char*> kWords[] = {{"player1", "race"}, {"player1", "rumble"}, {"player2", "race"}, {"player2", "rumble"}, {"ffb", "wheel_mode"}};
+     for (const auto& [section, key] : kWords)
+@@ -99,7 +124,15 @@
+ 
+ void register_extra_controls() {
+     gt3r::clear_extra_controls();
+-    gt3r::name_extra_control(kNitrousControl, "Nitrous");
++    gt3r::name_extra_control(kNitrousControl, "Tuck");
++    gt3r::name_extra_control(kRiderFore, "Move forward");
++    gt3r::name_extra_control(kRiderAft, "Move back");
++    gt3r::add_extra_control_default(kRiderFore, "keyboard", true, "key.V");
++    gt3r::add_extra_control_default(kRiderAft, "keyboard", true, "key.B");
++    for (const char* pad : {"pad", "quest"}) {
++        gt3r::add_extra_control_default(kRiderFore, pad, true, "pad.lefty- deadzone=0.08 threshold=0.5");
++        gt3r::add_extra_control_default(kRiderAft, pad, true, "pad.lefty+ deadzone=0.08 threshold=0.5");
++    }
+     gt3r::add_extra_control_default(kNitrousControl, "wheel", true, "joy.button6");
+     for (const char* pad : {"pad", "quest"}) gt3r::add_extra_control_default(kNitrousControl, pad, true, "pad.rightshoulder");
+     gt3r::add_extra_control_default(kNitrousControl, "keyboard", true, "key.F");
+@@ -125,6 +158,8 @@
+     case ButtonAction::SideBrake: t.button = PadButton::Circle; break;
+     case ButtonAction::ReverseGear: t.button = PadButton::Triangle; break;
+     case ButtonAction::Special: return gt3r::extra_control(kNitrousControl);
++    case ButtonAction::RiderFore: return gt3r::extra_control(kRiderFore);
++    case ButtonAction::RiderAft: return gt3r::extra_control(kRiderAft);
+     case ButtonAction::LicenseBestLine: t.button = PadButton::Down; break;
+     case ButtonAction::PlayView: t.button = PadButton::R1; break;
+     case ButtonAction::BackView: t.button = PadButton::L1; break;
+@@ -147,6 +182,8 @@
+     case AxisAction::Brake: return race_target(ButtonAction::Brake);
+     case AxisAction::SideBrake: return race_target(ButtonAction::SideBrake);
+     case AxisAction::ReverseGear: return race_target(ButtonAction::ReverseGear);
++    case AxisAction::RiderFore: return race_target(ButtonAction::RiderFore);
++    case AxisAction::RiderAft: return race_target(ButtonAction::RiderAft);
+     default: return std::nullopt;
+     }
+ }
+@@ -197,6 +234,9 @@
+     const auto as = [&menu](const gt3r::PadTarget& to) {
+         gt3r::Binding b = menu;
+         b.target = to;
++        if (menu.target.kind == gt3r::PadTarget::Kind::Axis && b.source.is_analog() &&
++            (to == gt3r::extra_control(kRiderFore) || to == gt3r::extra_control(kRiderAft)))
++            b.options.threshold = 0.5f;
+         return b;
+     };
+     if (t.kind == gt3r::PadTarget::Kind::Button) {
+--- a/race_feedback.h
++++ b/race_feedback.h
+@@ -41,6 +41,15 @@
+ };
+ CarFeel car_feel(const sim::Session& session, size_t car);
+ 
++// Input to the shared host trigger effects. TT supplies two wheels and
++// has a separate rear pedal. This never feeds back into vehicle dynamics.
++struct TireFeel {
++    float slip, angle, fade, force_a, force_b, circle;
++    float drive_peak, angle_peak, brake_target, brake_gain, slip_gain;
++};
++void tire_feedback(CarFeel& f, const TireFeel& t, bool driven);
++void traction_feedback(CarFeel& f, bool cutting, float throttle);
++
+ // What the player chose.
+ struct FeedbackOptions {
+     bool vibration = true; // the game's option (the DualShock 2's "ON")
+--- a/race_feedback.cpp
++++ b/race_feedback.cpp
+@@ -23,14 +23,12 @@
+ 
+ // The slip of a driven tire as the shared engine measures it (VehicleTelemetry::traction_level) on Gran Turismo 4's tire
+ // records: 1 at its best.
+-float traction_at(const ex::Car& c, const sim::Extra& g, const rules::WheelLayout& l, int w) {
+-    const ex::Wheel& wh = c.w[size_t(w)];
+-    const rules::Tire& tire = rules::tire_record(g.tires, l, w, wh.surface);
+-    const float best = -tire.slip_drive.host(), peak = tire.peak_slip.host(), circle = wh.circle.host() * wh.peak_force.host();
++float traction_at(const TireFeel& t) {
++    const float best = -t.drive_peak, peak = t.angle_peak;
+     if (best <= 0 || peak <= 0) return 0;
+-    const float along = std::max(-wh.slip_ratio.host(), 0.0f) / best;
+-    const float angle = std::fabs(c.t[size_t(w)].slip_angle.host()) * wh.slip_fade.host() / peak;
+-    const float across = std::max(angle, circle > 0 ? std::hypot(wh.force_a.host(), wh.force_b.host()) / circle : 0.0f);
++    const float along = std::max(-t.slip, 0.0f) / best;
++    const float angle = std::fabs(t.angle) * t.fade / peak;
++    const float across = std::max(angle, t.circle > 0 ? std::hypot(t.force_a, t.force_b) / t.circle : 0.0f);
+     return slip_level(std::hypot(along, across) - 1);
+ }
+ 
+@@ -42,6 +40,21 @@
+ }
+ 
+ } // namespace
++
++void tire_feedback(CarFeel& f, const TireFeel& t, bool driven_wheel) {
++    if (f.throttle > 0.05f && driven_wheel) f.traction = std::max(f.traction, traction_at(t));
++    if (f.brake <= 0.05f || t.brake_target <= 0 || t.slip <= 0) return;
++    float level = 0.4f * std::clamp((t.slip / t.brake_target - 0.85f) / 0.15f, 0.0f, 1.0f);
++    if (const float over = t.slip - t.brake_target; over > 0)
++        level = 0.4f + 0.6f * std::min(1.0f, t.brake_gain > 0 ? over * t.brake_gain * t.slip_gain : over / 0.5f);
++    f.abs_level = std::max(f.abs_level, level);
++}
++
++void traction_feedback(CarFeel& f, bool cutting, float throttle) {
++    if (cutting && f.throttle > 0)
++        f.traction = std::max(f.traction, slip_level(1.5f * std::clamp(1 - throttle / f.throttle, 0.0f, 1.0f)));
++    f.traction *= std::min(f.throttle * 2, 1.0f);
++}
+ 
+ CarFeel car_feel(const sim::Session& s, size_t car) {
+     CarFeel f;
+@@ -77,24 +90,16 @@
+         for (int w = 0; w < n; ++w) {
+             const ex::Wheel& wh = c.w[size_t(w)];
+             if (!(wh.load.host() > 0)) continue;
+-            if (f.throttle > 0.05f && driven(g, l, w)) f.traction = std::max(f.traction, traction_at(c, g, l, w));
+-            if (f.brake <= 0.05f) continue;
+             const size_t axle = size_t(l.axle[size_t(w)] & 1);
+-            const float slip = wh.slip_ratio.host();
+-            const float target = rules::tire_record(g.tires, l, w, wh.surface).slip_brake.host() * g.aids.slip_scale[axle].host();
+-            if (target <= 0 || slip <= 0) continue;
+-            float level = 0.4f * std::clamp((slip / target - 0.85f) / 0.15f, 0.0f, 1.0f);
+-            if (const float over = slip - target; over > 0) {
+-                const float gain = g.aids.abs_gain[axle].host();
+-                level = 0.4f + 0.6f * std::min(1.0f, gain > 0 ? over * gain * wh.slip_gain.host() : over / 0.5f);
+-            }
+-            f.abs_level = std::max(f.abs_level, level);
++            const rules::Tire& tire = rules::tire_record(g.tires, l, w, wh.surface);
++            tire_feedback(f, {wh.slip_ratio.host(), c.t[size_t(w)].slip_angle.host(), wh.slip_fade.host(),
++                wh.force_a.host(), wh.force_b.host(), wh.circle.host() * wh.peak_force.host(),
++                tire.slip_drive.host(), tire.peak_slip.host(), tire.slip_brake.host() * g.aids.slip_scale[axle].host(),
++                g.aids.abs_gain[axle].host(), wh.slip_gain.host()}, driven(g, l, w));
+         }
+         // (the TCS holds the slip short of the tire's best: its cut counts by itself, by how much of the pedal it takes
+         // away, but not a gear change's)
+-        if (g.aids.tcs_status == 2 && c.clutch != 3 && f.throttle > 0)
+-            f.traction = std::max(f.traction, slip_level(1.5f * std::clamp(1 - c.throttle.host() / f.throttle, 0.0f, 1.0f)));
+-        f.traction *= std::min(f.throttle * 2, 1.0f);
++        traction_feedback(f, g.aids.tcs_status == 2 && c.clutch != 3, c.throttle.host());
+         f.understeer = std::clamp(g.aids.understeer.host(), 0.0f, 1.0f);
+         f.oversteer = std::clamp(g.aids.oversteer.host(), 0.0f, 1.0f);
+     } else {
+--- a/race_input.cpp
++++ b/race_input.cpp
+@@ -130,10 +130,14 @@
+     case ButtonAction::Accel: f.throttle = 1, f.flags &= u8(~2); break;
+     case ButtonAction::Brake: f.brake = 1, f.flags &= u8(~4); break;
+     case ButtonAction::SideBrake: f.third = 1, f.flags &= u8(~0x10); break;
+-    case ButtonAction::ReverseGear: f.back = 1, f.flags &= u8(~8); break;
+-    case ButtonAction::Special: f.nitrous = 1; break;
++    // 3FF1C8 / Online 314AF0. Preserve a preceding analog pad's value.
++    case ButtonAction::ReverseGear: f.back |= 1, f.flags &= u8(~8); break;
++    // 3FF1E8..3FF250. The shared frame's byte 7 is a set of rider actions.
++    case ButtonAction::Special: f.nitrous |= 1; in.special |= 0x10; break;
++    case ButtonAction::RiderFore: f.nitrous |= 2; break;
++    case ButtonAction::RiderAft: f.nitrous |= 4; break;
+     case ButtonAction::PlayView: in.views |= RaceInput::kPlayView; break;
+-    case ButtonAction::BackView: in.views |= RaceInput::kBackView; break;
++    case ButtonAction::BackView: f.nitrous |= 8; in.views |= RaceInput::kBackView; break;
+     case ButtonAction::FrontView: in.views |= RaceInput::kFrontView; break;
+     case ButtonAction::RearView: in.views |= RaceInput::kRearView; break;
+     case ButtonAction::LeftView: in.views |= RaceInput::kLeftView; break;
+@@ -183,6 +187,12 @@
+         f.steer = s16(v), f.kind = kind, f.flags |= 1;
+         break;
+     }
++    case AxisAction::RiderFore:
++        if (value >= 0x4000) f.nitrous |= 2;
++        break;
++    case AxisAction::RiderAft:
++        if (value >= 0x4000) f.nitrous |= 4;
++        break;
+     case AxisAction::ShiftDown:
+         if (value >= 0x4000) f.shift = s8(f.shift - 1);
+         break;
+@@ -214,13 +224,19 @@
+     };
+     in.stick = {stick(2), -stick(3), stick(0), -stick(1)};
+     if (mode == Mode::Watch) return in;
+-    if (port.pad != GamePort::Pad::None) dual_shock(in, port, config.of(Device::DualShock2), mode);
++    // 3FF370 is called once per device, including a pad sharing the wheel port.
++    auto finish = [&] { if ((in.frame.nitrous & 6) == 6) in.frame.nitrous &= u8(~6); };
++    if (port.pad != GamePort::Pad::None) {
++        dual_shock(in, port, config.of(Device::DualShock2), mode);
++        finish();
++    }
+     switch (port.wheel) {
+     case 1: wheel(in, port, config.of(Device::Cougar), Device::Cougar, 4, mode); break;
+     case 2: wheel(in, port, config.of(Device::Jaguar), Device::Jaguar, 4, mode); break;
+     case 3: wheel(in, port, config.of(Device::Cheetah), Device::Cheetah, 6, mode); break;
+     default: break;
+     }
++    if (port.wheel) finish();
+     return in;
+ }
+ 

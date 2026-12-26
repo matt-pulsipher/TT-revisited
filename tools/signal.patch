@@ -1,0 +1,70 @@
+--- a/animated_models.h
++++ b/animated_models.h
+@@ -62,7 +62,7 @@
+     void tick(float seconds, std::span<const CarState> cars);
+     // Once per drawn frame: the draw scripts run, and what each model's program reads of the
+     // registers (its key shape, weights and moves) is kept for build.
+-    void pose(std::span<const CarState> cars);
++    void pose(std::span<const CarState> cars, const mdls::ScriptCallback& integer_query = {});
+     // The models as pose left them, a mesh each (Mesh::node its number in the set): each model's
+     // key shape blended by its weight. `wanted`: by model number, the ones to make (empty: all).
+     void build(std::vector<gt3r::scene::Mesh>& out, std::span<const u8> wanted) const;
+--- a/animated_models.cpp
++++ b/animated_models.cpp
+@@ -613,7 +613,7 @@
+     return out;
+ }
+ 
+-void AnimatedModels::pose(std::span<const CarState> cars) {
++void AnimatedModels::pose(std::span<const CarState> cars, const mdls::ScriptCallback& integer_query) {
+     const mdls::ScriptCallback cb = [&](u32 id, std::span<const u32> cells) { return ask(id, cells, cars); };
+     poses_.resize(models_.size());
+     auto weight = [&](int cell) { return cell >= 0 ? std::clamp(state_.register_f(u32(cell)), 0.0f, 1.0f) : 0.0f; };
+@@ -621,7 +621,7 @@
+         const Animated& a = models_[i];
+         Pose& p = poses_[i];
+         // Each model's draw script, then what its program reads of the registers (a later model's script may change them).
+-        if (script_.models[a.model].draw >= 0) mdls::run_script(script_, script_.models[a.model].draw, state_, cb);
++        if (script_.models[a.model].draw >= 0) mdls::run_script(script_, script_.models[a.model].draw, state_, cb, integer_query);
+         p.key = -1;
+         // A switch value without a case draws nothing.
+         int k = a.switch_cell >= 0 && a.layers.empty() ? state_.register_i(u32(a.switch_cell)) : 0;
+--- a/course_scene.h
++++ b/course_scene.h
+@@ -132,7 +132,7 @@
+     // race, a step of it, and once per drawn frame their shapes as they are now (with the colors below).
+     void restart_animations();
+     void animate(float seconds, std::span<const CarState> cars);
+-    void upload_animations(std::span<const CarState> cars);
++    void upload_animations(std::span<const CarState> cars, const mdls::ScriptCallback& integer_query = {});
+     // The colors its texture sets animate (signs, lights, the start signal: docs/formats/course.md "Color animations"): a
+     // run's start, `countdown` the seconds of its start's hold; a step of the race, the hold's too.
+     void restart_colors(float countdown);
+--- a/course_scene.cpp
++++ b/course_scene.cpp
+@@ -434,11 +434,11 @@
+     animated_.pose_dirty = true, animated_.fast_cache.valid = false;
+     animated_sky_.pose_dirty = true, animated_sky_.fast_cache.valid = false;
+ }
+-void CourseScene::upload_animations(std::span<const CarState> cars) {
++void CourseScene::upload_animations(std::span<const CarState> cars, const mdls::ScriptCallback& integer_query) {
+     clut_animations_.upload();
+     if (animated_.gpu) {
+         // Posed now; shaped and uploaded as the frame's views ask for them (add_items).
+-        animated_.models.pose(cars);
++        animated_.models.pose(cars, integer_query);
+         animated_.pose_dirty = true;
+         if (++animated_.prune_counter >= 60) {
+             animated_.prune_counter = 0;
+--- a/gadget_bodies.h
++++ b/gadget_bodies.h
+@@ -66,6 +66,9 @@
+ private:
+     bool ground_plane(Body& b, const course::Runway& road) const;
+     void place(Body& b, const Gadgets::Kind& k, const course::Runway* road) const;
++
++protected:
++    // TT shares the scene and body records with its fixed-step solver.
+     std::vector<Body> bodies_;
+     std::vector<int> contacts_;
+     std::vector<float> impulses_;

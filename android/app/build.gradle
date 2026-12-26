@@ -1,0 +1,164 @@
+plugins {
+    id 'com.android.application'
+}
+
+// TT Revisited's Android app (android/README.md): the game as libmain.so, hosted by the shared
+// engine's activity code (engine/gt3r/android/app/src/main/java: the disc picker's lasting access,
+// the save folder through the Storage Access Framework, the documents provider that shows the
+// user data folder in the Files app, display cutouts), compiled from the submodule as it is.
+// -Pquest builds the Meta Quest app instead (android/README.md "Meta Quest"): the same game with OpenXR, on SDL's
+// development branch (fetch-sdl.sh --xr), arm64 only, with the headset's manifest.
+def quest = project.hasProperty('quest')
+// Separate output and CMake caches keep the two SDL versions independent.
+if (quest) layout.buildDirectory.set(file('build-quest'))
+// -Pabis=arm64-v8a: only these ABIs (comma-separated) instead of arm64-v8a and x86_64 (CI's pull requests).
+def abis = (project.findProperty('abis') ?: '').tokenize(',')
+// -PcompilerLauncher=ccache: the native code compiled through a compiler cache (CI).
+def compilerLauncher = project.findProperty('compilerLauncher')
+
+def engineAndroid = file("${rootDir}/../engine/gt3r/android")
+if (!file("${engineAndroid}/app/src/main/java").exists()) {
+    throw new GradleException("The shared engine is missing at ${engineAndroid}. Run: git submodule update --init")
+}
+
+// SDL3's Java glue and native sources come from one SDL checkout so the two always match.
+// fetch-sdl.sh creates it.
+def sdlDir = quest ? file(project.findProperty('SDL_XR_DIR') ?: "${rootDir}/third_party/SDL-xr")
+                   : file(project.findProperty('SDL_DIR') ?: "${rootDir}/third_party/SDL")
+if (!file("${sdlDir}/android-project").exists()) {
+    throw new GradleException("SDL3 source not found at ${sdlDir}. Run android/fetch-sdl.sh${quest ? ' --xr' : ''} first.")
+}
+
+// The app, debug APK and release APK use the same version.
+def ttVersion = {
+    def m = file('../../tools/Game.cmake').text =~ /set\(GT4R_VERSION "(\d+)\.(\d+)\.(\d+)"\)/
+    if (!m.find()) throw new GradleException('Missing TT version in tools/Game.cmake')
+    return (1..3).collect { m.group(it) as int }
+}()
+
+// The notices the other packages carry (cmake/Packaging.cmake), in the APK under assets/licenses/.
+def notices = layout.buildDirectory.dir('generated/notices').get().asFile
+def noticeFiles = ['LICENSE'                                          : 'LICENSE',
+                   'engine/gt4r/LICENSE'                              : 'GT4-LICENSE',
+                   'engine/gt3r/LICENSE'                              : 'GT3-LICENSE',
+                   'engine/gt4r/THIRD-PARTY-NOTICES.md'               : 'GT4-THIRD-PARTY-NOTICES.md',
+                   'engine/gt3r/THIRD-PARTY-NOTICES.md'               : 'GT3-THIRD-PARTY-NOTICES.md',
+                   'README.md'                                        : 'README.md',
+                   'engine/gt3r/third_party/glslang/LICENSE.txt'      : 'LICENSE-glslang.txt',
+                   'engine/gt3r/third_party/spirv-cross/LICENSE'      : 'LICENSE-SPIRV-Cross.txt',
+                   'engine/gt3r/third_party/fonts/barlow/OFL.txt'     : 'Barlow-OFL.txt',
+                   'engine/gt3r/third_party/fonts/promptfont/OFL.txt' : 'PromptFont-OFL.txt']
+if (quest) noticeFiles['engine/gt3r/third_party/openxr/LICENSE'] = 'LICENSE-OpenXR.txt'
+def copyNotices = tasks.register('copyNotices', Sync) {
+    into "${notices}/licenses"
+    noticeFiles.each { path, name ->
+        def source = file("../../${path}")
+        if (!source.exists()) throw new GradleException("${source} is missing: the APK carries it")
+        from(source) { rename { name } }
+    }
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn copyNotices }
+
+android {
+    // The package of the generated R class: the engine's activity code is compiled as it is and
+    // reads its resources (the app's name, its icon) through org.gt3revisited.gt3r.R. The app's
+    // own identity is its applicationId.
+    namespace 'org.gt3revisited.gt3r'
+    compileSdk 35
+    ndkVersion '27.0.12077973'
+
+    defaultConfig {
+        applicationId 'org.ttrevisited.ttr'
+        minSdk 24
+        targetSdk 35
+        versionCode ttVersion[0] * 10000 + ttVersion[1] * 100 + ttVersion[2]
+        versionName ttVersion.join('.')
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static',
+                          "-DFETCHCONTENT_SOURCE_DIR_SDL3=${sdlDir}",
+                          '-DGT4R_BUILD_TOOLS=OFF', '-DGT4R_BUILD_TESTS=OFF',
+                          // 16 KB page devices (Android 15+): 16 KB-aligned LOAD segments
+                          '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON',
+                          "-DGT3R_XR=${quest ? 'ON' : 'OFF'}",
+                          "-DCMAKE_PROJECT_GT4Revisited_INCLUDE=${file('../../tools/Survey.cmake').absolutePath.replace('\\','/')}",
+                          '-DGT3R_FETCH_SDL=ON', '-DTT_MOVIE_AC3=OFF'
+                if (project.hasProperty('depsRoot')) {
+                    ['libchdr','zstd_upstream','speex','glslang','spirv_cross'].each { dep ->
+                        arguments "-DFETCHCONTENT_SOURCE_DIR_${dep.toUpperCase(Locale.ROOT)}=${project.property('depsRoot')}/${dep}-src"
+                    }
+                }
+                if (compilerLauncher)
+                    arguments "-DCMAKE_C_COMPILER_LAUNCHER=${compilerLauncher}", "-DCMAKE_CXX_COMPILER_LAUNCHER=${compilerLauncher}"
+                targets 'ttr'
+                if (quest) abiFilters 'arm64-v8a'
+                else if (abis) abiFilters(*abis)
+                else abiFilters 'arm64-v8a', 'x86_64'
+            }
+        }
+        // (the OpenXR loader package brings every ABI; the Quest is arm64)
+        if (quest) ndk { abiFilters 'arm64-v8a' }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('../../engine/gt4r/CMakeLists.txt')
+            if (quest) buildStagingDirectory file('.cxx-quest')
+            version '3.22.1+'
+        }
+    }
+
+    sourceSets.main.java.srcDirs += ["${engineAndroid}/app/src/main/java", "${sdlDir}/android-project/app/src/main/java"]
+    sourceSets.main.assets.srcDirs += notices
+    if (quest) sourceSets.main.manifest.srcFile 'src/quest/AndroidManifest.xml'
+
+    // The Quest app under its own file name (app-quest-debug.apk, app-quest-release.apk).
+    if (quest) {
+        applicationVariants.all { variant ->
+            variant.outputs.all { outputFileName = "app-quest-${variant.buildType.name}.apk" }
+        }
+    }
+
+    // Release signing: the project's own key (android/README.md), never committed. A local build
+    // reads the signing variables below. Without them the release APK is
+    // unsigned; debug builds use the local debug key.
+    def keystore = System.getenv('TTR_KEYSTORE')
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('TTR_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('TTR_KEY_ALIAS') ?: 'ttr'
+                keyPassword System.getenv('TTR_KEY_PASSWORD') ?: System.getenv('TTR_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        // The engine is far too slow unoptimized on a phone, so debug APKs build the native code
+        // like the desktop default: optimized with debug info. The APK itself stays debuggable.
+        // A debug build is its own app (org.ttrevisited.ttr.playtest, "TT Revisited Playtest" in the launcher,
+        // src/debug/res): it installs beside a release copy, which keeps its own saves and settings.
+        debug {
+            applicationIdSuffix '.playtest'
+            externalNativeBuild {
+                cmake {
+                    arguments '-DCMAKE_BUILD_TYPE=RelWithDebInfo'
+                }
+            }
+        }
+        release {
+            minifyEnabled false
+            if (keystore) signingConfig signingConfigs.release
+        }
+    }
+    lint {
+        abortOnError false
+    }
+}
+
+dependencies {
+    // The Khronos OpenXR loader (libopenxr_loader.so), which SDL opens on the Quest: at the OpenXR version of the headers SDL
+    // builds with (the shared engine's own Quest app takes the same one).
+    if (quest) implementation 'org.khronos.openxr:openxr_loader_for_android:1.1.65'
+}

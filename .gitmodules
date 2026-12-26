@@ -1,0 +1,6 @@
+[submodule "engine/gt4r"]
+	path = engine/gt4r
+	url = https://github.com/matt-pulsipher/GT4-revisited.git
+[submodule "engine/gt3r"]
+	path = engine/gt3r
+	url = https://github.com/matt-pulsipher/GT3-revisited.git

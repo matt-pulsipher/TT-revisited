@@ -1,0 +1,63 @@
+--- a/online_lobby.cpp
++++ b/online_lobby.cpp
+@@ -210,7 +210,7 @@
+     if (!ns.is_host() && in_lobby() && my_ready()) {
+         std::string why = remote_problem();
+         if (why.empty())
+-            if (std::string mine = ready_problem(); !mine.empty()) why = "Your car: " + mine;
++            if (std::string mine = ready_problem(); !mine.empty()) why = "Your bike: " + mine;
+         if (!why.empty()) {
+             set_my_ready(false);
+             status(why, true);
+@@ -1162,7 +1162,7 @@
+                 if (ms == ghost_ms_) current = int(options.size());
+                 options.push_back(ghost_text(ms));
+             }
+-            choices_.open("Ghost cars", std::move(options), current);
++            choices_.open("Ghost bikes", std::move(options), current);
+         }
+         return;
+     }
+@@ -1211,7 +1211,7 @@
+             const bool ready = my_ready();
+             std::string why = ready_problem(), not_here = remote_problem();
+             if (!ready && !ns.course_ready()) status(ns.course_problem(), true);
+-            else if (!ready && !why.empty()) status("Your car: " + why, true);
++            else if (!ready && !why.empty()) status("Your bike: " + why, true);
+             else if (!ready && !not_here.empty()) status(not_here, true);
+             else set_my_ready(!ready);
+         }
+--- a/online_race_ui.cpp
++++ b/online_race_ui.cpp
+@@ -30,17 +30,28 @@
+ }
+
+ void draw_online_names(Ui& ui, const std::vector<OnlineRaceCar>& cars, std::vector<OnlineRaceLabel> labels) {
+     std::stable_sort(labels.begin(), labels.end(), [](const OnlineRaceLabel& a, const OnlineRaceLabel& b) { return a.distance > b.distance; });
++    std::vector<UiRect> placed;
+     for (const OnlineRaceLabel& l : labels) {
+         if (!l.seen || l.car >= cars.size() || l.distance > kFar) continue;
+         const OnlineRaceCar& c = cars[l.car];
+         if (c.ours || c.retired) continue;
+         const float fade = std::clamp((kFar - l.distance) / kFade, 0.0f, 1.0f);
+-        const float w = Ui::text_width(c.name) + 8;
++        const auto name = Ui::elide(c.name, 108);
++        const float w = Ui::text_width(name) + 8;
++        UiRect box{std::clamp(l.x - w / 2, 0.f, ui.width() - w), l.y - 13, w, 13};
++        // Bikes can share a line for an entire straight. Stagger their tags
++        // at the nearest available height rather than drawing text on text.
++        for (auto i = placed.rbegin(); i != placed.rend(); ++i) {
++            if (box.x < i->right() && box.right() > i->x && box.y < i->bottom() && box.bottom() > i->y)
++                box.y = i->y - box.h - 1;
++        }
++        if (box.y < 0) continue;
++        placed.push_back(box);
+         const u8 a = u8((c.ghost ? 110 : 220) * fade);
+-        ui.fill_round(l.x - w / 2, l.y - 13, w, 13, 3, Color{0, 0, 0, u8(a / 2)});
+-        ui.text(l.x - w / 2 + 4, l.y - 12, c.name, Color{255, 255, 255, a});
++        ui.fill_round(box.x, box.y, w, 13, 3, Color{0, 0, 0, u8(a / 2)});
++        ui.text(box.x + 4, box.y + 1, name, Color{255, 255, 255, a});
+     }
+ }
+
+ int online_list_first(int count, int ours, int rows) {

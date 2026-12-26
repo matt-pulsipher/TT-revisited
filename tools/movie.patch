@@ -1,0 +1,70 @@
+--- a/movie.h
++++ b/movie.h
+@@ -38,7 +38,13 @@
+ 
+     // Probes the start of the stream (sequence header, audio header).
+     // Throws FormatError if no MPEG video is found.
+-    Movie(ReadFn read, u64 size);
++    struct AudioDecoder {
++        virtual ~AudioDecoder() = default;
++        virtual void open(ByteSpan header, MovieInfo& info, ReadFn read) = 0;
++        virtual size_t read(s16* pcm, size_t frames) = 0;
++    };
++    // Without an explicit track keep the shared player's original ADS behaviour.
++    Movie(ReadFn read, u64 size, int track = -1, std::unique_ptr<AudioDecoder> decoder = {});
+     ~Movie();
+ 
+     const MovieInfo& info() const { return info_; }
+@@ -76,6 +82,8 @@
+     Bytes audio_fifo_;
+     u64 audio_fifo_base_ = 0; // ADS-file offset of audio_fifo_[0]
+     std::unique_ptr<AdsStream> audio_;
++    int track_;
++    std::unique_ptr<AudioDecoder> alternate_;
+ };
+ 
+ // Opens a movie through the VFS (Vfs::open_stream): disc files and files
+--- a/movie.cpp
++++ b/movie.cpp
+@@ -18,7 +18,8 @@
+     return bit_rate ? double(file_size) * 8.0 / bit_rate : 0.0;
+ }
+ 
+-Movie::Movie(ReadFn read, u64 size) : demux_(std::move(read), size) {
++Movie::Movie(ReadFn read, u64 size, int track, std::unique_ptr<AudioDecoder> decoder)
++    : demux_(std::move(read), size), track_(track), alternate_(std::move(decoder)) {
+     info_.file_size = size;
+     // Demux until the video sequence header is decoded and the audio header
+     // (if the movie has audio) is buffered. Packets are queued, not lost.
+@@ -55,9 +56,19 @@
+         if (info_.start_pts < 0 && pkt.pts >= 0) info_.start_pts = pkt.pts;
+         if (video_enabled_ || info_.width == 0) video_q_.push_back({Bytes(pkt.data, pkt.data + pkt.size), pkt.pts});
+     } else if (pkt.stream_id == PssDemuxer::kPrivateStream1) {
++        if (track_ != -1) {
++            if (pkt.sub_id != 0xff || pkt.audio_kind != (alternate_ ? 0x90 : 0xa1)) return true;
++            if (!info_.has_audio && track_ == 0) track_ = pkt.audio_track;
++            if (pkt.audio_track != track_) return true;
++        }
+         if (!info_.has_audio && audio_fifo_base_ == 0 && audio_fifo_.empty()) {
+             // First audio packet: it must start with the ADS header.
+-            if (pkt.size >= AdsHeader::kHeaderBytes && has_magic(ByteSpan(pkt.data, pkt.size), "SShd")) {
++            if (alternate_) {
++                alternate_->open(ByteSpan(pkt.data, pkt.size), info_,
++                    [this](u64 off, void* out, size_t len) { read_audio_bytes(off, out, len); });
++                info_.audio_start_pts = pkt.pts;
++                info_.has_audio = true;
++            } else if (pkt.size >= AdsHeader::kHeaderBytes && has_magic(ByteSpan(pkt.data, pkt.size), "SShd")) {
+                 AdsHeader h = AdsHeader::parse(ByteSpan(pkt.data, pkt.size));
+                 info_.has_audio = true;
+                 info_.audio_rate = h.sample_rate;
+@@ -122,7 +133,9 @@
+ }
+ 
+ size_t Movie::read_audio(s16* out, size_t frames) {
+-    if (!audio_ || !audio_enabled_) return 0;
++    if (!audio_enabled_ || !info_.has_audio) return 0;
++    if (alternate_) return alternate_->read(out, frames);
++    if (!audio_) return 0;
+     return audio_->read(out, frames);
+ }
+ 
