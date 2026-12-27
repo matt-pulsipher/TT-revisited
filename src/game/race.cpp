@@ -785,6 +785,11 @@ class Race final:public TrackScreen {
         return shot;
     }
     void board_sounds() {
+        // A rolling start has no countdown. Signal the same handover
+        // that posts START, without restarting the music on the approach.
+        const auto& entry=race->entries.front();
+        if(sound && !opening.total && entry.handover && entry.handover==race->field.steps)
+            sound->start_signal();
         if(!race->rules.challenge)return;
         const auto& board=race->entries.front().board;
         // 351BF8. The normal replay and demo masks omit the time

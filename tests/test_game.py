@@ -935,15 +935,17 @@ class GameTest(GameHarness, unittest.TestCase):
         # starting sequence, stop in the marked box, then save from the quick menu.
         with (self.data / "gt4r-options.txt").open("a") as settings:
             settings.write('display_license_bestline = 1\nunit_velocity = "KMPH"\nunit_power = "KW"\n')
-        self.run_game("lesson", N1_REPLAY,
+        log = self.run_game("lesson", N1_REPLAY,
                       "TT request license lt10001", "TT command COMMAND_START",
                       "TT ride tt_testcourse_500m ttya0013 slots=1 hold=479 ghost=0",
                       "TT result uslt10001 ms=28066 place=1 Gold saved=1",
-                      "TT test board code=2 grade=0 movie=1 orbit=0", "TT test exit retry=0",
+                      "TT test board code=2 grade=0 movie=1 orbit=0", "TT test exit retry=0", "Sound: stream bgm/us/tt_license_start.ads",
                       "TT School preview last ride uslt10001 frames=",
                       "TT display slot=0 view=1 metric=1 line=1", "TT command COMMAND_SAVE_GHOST",
                       "LaboModeProject::SaveReplayRoot", "Sound: stream bgm/us/tt_gold.ads",
                       trace_input=True, trace_sound=True)
+        live = log.split("TT test board", 1)[0]
+        self.assertEqual(re.findall(r"Sound: (count_[ds]) at", live), ["count_d"] * 3 + ["count_s"])
         after = self.card.read_text()
         # The save dialog is still inside the test visit. It has not
         # advanced the calendar for the test yet.
@@ -1313,8 +1315,11 @@ class GameTest(GameHarness, unittest.TestCase):
         log = self.run_game("foul", self.start_ftr() + ",wait800,shot:fallen,wait203,shot:choices,"
                             "cross,wait248,shot:retry",
                             "TT test board code=-1 grade=3 movie=1 orbit=1 tick=420",
-                            "TT test exit retry=1 tick=1052 recorded=900")
+                            "TT test exit retry=1 tick=1052 recorded=900", trace_sound=True)
         self.assertEqual(log.count("TT ride tt_mini ttho0008 slots=2 hold=0"), 2)
+        live, retry = log.split("TT test exit retry=1")
+        for attempt in (live, retry):
+            self.assertEqual(re.findall(r"Sound: (count_[ds]) at", attempt), ["count_s"])
         self.assertNotIn("challenge = ", self.card.read_text())
 
     def test_challenge_and_prize(self):
@@ -2215,6 +2220,7 @@ class GameTest(GameHarness, unittest.TestCase):
         start = self.laguna_start()
         cmds = "wait605,start,wait63,shot:paused,r1,wait18,shot:next,l1,wait18,shot:previous,start,wait50"
         log = self.run_game("music", start + cmds, "Sound: stream paused", "Sound: stream on", trace_sound=True)
+        self.assertEqual(re.findall(r"Sound: (count_[ds]) at", log), ["count_s"])
         tracks = [line.split("Sound: stream bgm/us/")[1].split(".ads")[0]
                   for line in log.splitlines() if "Sound: stream bgm/us/tt_race" in line]
         self.assertEqual(tracks, ["tt_race01", "tt_race02", "tt_race01"])
