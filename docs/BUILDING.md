@@ -9,6 +9,31 @@ Install Git, CMake 3.21 or newer and a C++20 compiler. Use the TT project root
 for all commands. TT stages its engine changes in `build/tt-ui` and leaves
 the tracked engine files alone.
 
+## Reusing compilations across local checkouts
+
+With Ninja and ccache installed, keep one build directory per checkout and
+let ccache share compiled objects. In each shell, from that checkout's root, run
+
+```sh
+cd -P .
+export CCACHE_BASEDIR="$PWD" CCACHE_COMPILERCHECK=content
+export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
+if [ "$(uname -s)" = Darwin ]; then
+  export CMAKE_OBJC_COMPILER_LAUNCHER=ccache CMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
+fi
+./tools/configure.sh -G Ninja
+cmake --build build --target ttr -j 4
+ccache -s
+```
+
+Use the same toolchain and build options in each checkout. Start with a fresh
+build directory. Use the physical checkout path for both CMake and ccache.
+On macOS a temporary directory may be reachable as both `/var` and
+`/private/var`, and mixing those paths can produce cache misses. The first
+build fills the cache and can be slower. When using ccache the engine
+disables incompatible precompiled headers for fetched SDL and glslang.
+Normal builds keep them.
+
 ## macOS
 
 On Apple Silicon, install the [GT4R build dependencies](https://github.com/matt-pulsipher/GT4-revisited/blob/master/docs/BUILDING.md).
