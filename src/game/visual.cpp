@@ -113,7 +113,8 @@ void Human::update(const std::map<std::string,Mat4>& nodes) {
         if(it!=nodes.end())stage[i]=it->second;
     }
     origin={};
-    on_stage=dirty=true;
+    on_stage=true;
+    dirty={};
 }
 
 void Human::update(const RidingRecord& pose) {
@@ -123,7 +124,7 @@ void Human::update(const RidingRecord& pose) {
     origin={pose.values[5].host(),pose.values[6].host(),pose.values[7].host()};
     local.values[5]=local.values[6]=local.values[7]={};
     solve_rider(actual,rider_targets(local,actual));
-    dirty=true;
+    dirty={};
 }
 
 void Human::update(const posture::Skeleton& world) {
@@ -134,12 +135,13 @@ void Human::update(const posture::Skeleton& world) {
     const auto p=world[posture::kPelvis].pos;
     origin={p.x.host(),p.y.host(),p.z.host()};
     for(auto& bone:actual.bone)bone.pos=bone.pos-p;
-    dirty=true;
+    dirty={};
 }
 
-void Human::pose() {
-    if(!dirty)return;
-    for(auto& p:parts) if(p.skin) {
+void Human::pose(bool shadow) {
+    bool& moved=shadow?dirty.shadow:dirty.suit;
+    if(!moved)return;
+    for(auto& p:parts) if(p.skin && p.shadow==shadow) {
         for(size_t i=0;i<p.bones.size();++i) {
             const auto& b=p.bones[i];
             p.palette.at(b.index)=bone(p.nodes[i])*b.inverse_bind;
@@ -147,16 +149,16 @@ void Human::pose() {
         p.skin->apply(p.palette,p.meshes[0]);
         if(!p.gpu->update_geometry(p.meshes))throw FormatError("Unable to upload rider");
     }
-    dirty=false;
+    moved=false;
 }
 void Human::cast(Items& items,const Projection& projection) {
     if(projection.alpha<.005f)return;
-    pose();
+    pose(true);
     for(const auto& p:parts)if(p.shadow)projection.draw(items,p.gpu.get(),translate(origin));
 }
 
 void Human::draw(Items& items,bool hide_head) {
-    pose();
+    pose(false);
     for(const auto& p:parts) {
         if(p.shadow || (hide_head && p.node==posture::kCranium))continue;
         Mat4 at{};
