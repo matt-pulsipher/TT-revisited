@@ -26,7 +26,15 @@
  inline std::string log_file_name(bool previous) { return gt3r::log_file::file_name(previous); }
 --- a/app.h
 +++ b/app.h
-@@ -147,14 +147,17 @@
+@@ -48,6 +48,7 @@
+ #include <string>
+ #include <vector>
+ 
++namespace tt::game { struct Catalog; }
+ namespace gt4r {
+ 
+ using gt3r::Color;
+@@ -147,14 +148,17 @@
      // The device test (render/device_test.h; docs/ARCHITECTURE.md "Device test", app/device_test.cpp): Settings > Display's
      // "Performance benchmark" starts a copy of the game that measures a section of a race and writes what each Automatic setting means on
      // this device; a hand-set value always wins.
@@ -46,7 +54,7 @@
      std::string device_test_gpu() const;
      // The result's settings the player chose by hand, which win over it: how many, and using the result's instead.
      int device_test_hand_set() const;
-@@ -228,6 +231,8 @@
+@@ -228,9 +232,14 @@
      void rescan_mods();
      void set_mod_enabled(const std::string& id, bool on);
      // The active mods' shader passes to the 3D renderer (the engine's render/mod_shaders.h), after the mods change.
@@ -55,7 +63,13 @@
      void apply_mod_shaders();
      // Counts those: the running menus add the mods' cars installed since they last looked (menu::refresh_mod_cars).
      u32 mods_generation() const { return mods_generation_; }
-@@ -395,7 +400,6 @@
++    // TT's bikes, courses and events, read from db() by the first page that needs them (game/showroom.cpp) and kept for
++    // the next ones. Empty again with each new database: another disc, or another set of mods.
++    std::shared_ptr<tt::game::Catalog>& catalog() { return catalog_; }
+ 
+     // What the mouse did since the last frame (UI units), for the page on top.
+     const std::vector<gt3r::PointerInput::Action>& pointer() const { return pointer_actions_; }
+@@ -395,7 +404,6 @@
      // (app/device_test.cpp)
      bool device_test_args(const std::vector<std::string>& args);
      void device_test_setup();
@@ -63,7 +77,15 @@
      void device_test_frame(double cpu_ms, double gpu_ms);
      void device_test_scale(double frame_ms, double present_ms); // (the copy's dynamic resolution, in its final passes)
      void poll_device_test();
-@@ -544,7 +548,8 @@
+@@ -491,6 +499,7 @@
+     std::unique_ptr<gt3r::Vfs> vfs_;
+     race::CourseAhead course_ahead_; // (reads vfs_, builds for gpu_: forgotten before either goes or changes)
+     std::unique_ptr<db::SpecDb> db_;
++    std::shared_ptr<tt::game::Catalog> catalog_;
+     std::unique_ptr<audio::AppSound> sound_; // (after audio_ and vfs_: gone before them)
+     audio::YourMusic music_;                 // (its measuring reads vfs_: stopped before a disc goes)
+     bool music_access_ = true;
+@@ -544,7 +553,8 @@
      int device_test_w_ = 0, device_test_h_ = 0;
      int device_test_x_ = 0, device_test_y_ = 0; // (the game's window's place, with device_test_at_)
      bool device_test_at_ = false;
@@ -345,7 +367,11 @@
      if (!own_games_folder(disc_->info()).empty()) host::make_dirs(games_dir());
      vfs_ = std::make_unique<gt3r::Vfs>(&disc_->volume());
      vfs_->set_wheel_dirs({"wheel/lod/", "wheel/menu/"}); // (mod wheels' rims served where the disc keeps its: formats/db/mod_wheels.h)
-@@ -603,16 +619,7 @@
+@@ -600,19 +616,11 @@
+ db::SpecDb* App::db() {
+     if (!db_tried_ && vfs_) {
+         db_tried_ = true;
++        catalog_.reset();
          gt3r::Vfs* vfs = vfs_.get();
          try {
              db_ = std::make_unique<db::SpecDb>([vfs](const std::string& path) { return vfs->read(path); },
@@ -363,7 +389,7 @@
          } catch (const std::exception& e) {
              LOG_WARN("Car database: %s", e.what());
          }
-@@ -696,7 +703,9 @@
+@@ -696,7 +704,9 @@
              drive_ = {}, drive2_ = {}, ++key_;
              continue;
          }
@@ -374,7 +400,7 @@
          std::string name = k.substr(0, eq);
          // ("gas2=", "steer2=" ..: the second pad's; "l2=" and "r2=" are buttons.)
          const bool second = name.size() > 2 && name.back() == '2';
-@@ -727,6 +736,13 @@
+@@ -727,6 +737,13 @@
          const bool second = whole.compare(0, 3, "p2:") == 0;
          const std::string k = second ? whole.substr(3) : whole;
          gt3r::PadState& to = second ? press2_ : pad;
@@ -388,7 +414,7 @@
          const bool wait = k.compare(0, 4, "wait") == 0;
          if (pointer_token(k)) { // the mouse
              ++key_, key_frames_ = 0;
-@@ -831,13 +847,12 @@
+@@ -831,13 +848,12 @@
          last_error_ = open_disc(chosen);
          if (last_error_.empty()) {
              push(make_hub_screen());
@@ -404,7 +430,7 @@
      if (vfs_ && pcsx2_relister_.finish(*vfs_)) use_texture_packs(); // (a registered pack's pictures changed)
      music_.poll();
      // (the song a run ended on, for the next run's [music] next_race = same, and the next start's)
-@@ -849,14 +864,7 @@
+@@ -849,14 +865,7 @@
      discord_status().frame(*this, screens_.empty() ? nullptr : screens_.back().get());
      // A Skip press belongs to the wait through the end of this frame.
      const bool was_waiting = shader_wait_.active();
@@ -420,7 +446,7 @@
      const Uint64 input_start = SDL_GetTicksNS();
      if (touch_ui_) { // (player 1's pad from the on-screen controls, under what a script presses)
          const Screen* top = screens_.empty() ? nullptr : screens_.back().get();
-@@ -937,8 +945,7 @@
+@@ -937,8 +946,7 @@
      const Uint64 update_start = SDL_GetTicksNS();
      {
          PROFILE_SCOPE("Update", "Update");
@@ -430,7 +456,7 @@
              const bool holds = (!scripted_ && !device_testing() && !benchmark_) || gt3r::ShaderWait::test_delay_ms() > 0;
              const bool held = gpu_ && shader_wait_.frame(holds && disc_, gpu_->warm_progress(), menu_, dt);
              if (!was_waiting && !held) top->update(*this, dt);
-@@ -993,7 +1000,6 @@
+@@ -994,7 +1002,6 @@
      if (held) shader_wait_.render(*ui_);
      else if (!screens_.empty()) screens_.back()->render(*this, *ui_);
      draw_parting();
@@ -438,7 +464,7 @@
      if (touch_ui_) {
          touch_.set_safe_area(safe_area_window());
          touch_.render(*ui_);
-@@ -1029,8 +1035,8 @@
+@@ -1030,8 +1037,8 @@
          char stamp[40];
          const std::time_t t = std::time(nullptr);
          std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H.%M.%S", std::localtime(&t));
@@ -449,7 +475,7 @@
          save_screenshot(path);
      }
      if (gamma_frame_) gamma_pass_->end(video_.gamma); // (after the pictures: they keep the game's own colors)
-@@ -1101,7 +1107,7 @@
+@@ -1102,7 +1109,7 @@
      if (benchmark_) {
          benchmark_->note_frame(now, end_ticks_, double(end_ticks_ - now) / 1e6, double(update_end - update_start) / 1e6,
                                 double(render_end - render_start) / 1e6, present_ms, gpu_ ? gpu_->render_scale() : 0.0f);
@@ -458,7 +484,7 @@
      }
      if (double(end_ticks_ - before_present) / 1e6 > 250) LOG_WARN("Frame %d: presenting took %.0f ms", frame_, double(end_ticks_ - before_present) / 1e6);
      const gt3r::hitch::Phases phases{now, input_start, update_start, update_end, render_start, before_present};
-@@ -1119,6 +1125,10 @@
+@@ -1120,6 +1127,10 @@
  }
 
  SDL_AppResult App::event(const SDL_Event& e) {
@@ -469,7 +495,7 @@
      if (e.type == SDL_EVENT_QUIT) {
          if (!screens_.empty()) screens_.back()->on_quit(*this);
          return SDL_APP_SUCCESS;
-@@ -1140,10 +1150,7 @@
+@@ -1141,10 +1152,7 @@
      if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) input_->window_focus_gained();
      if (audio_ && (e.type == SDL_EVENT_AUDIO_DEVICE_ADDED || e.type == SDL_EVENT_AUDIO_DEVICE_REMOVED)) audio_->device_event(e);
      mouse_event(e);
@@ -481,7 +507,7 @@
          const std::string path = e.drop.data;
          const bool zip = path.size() > 4 && gt3r::to_lower(path.substr(path.size() - 4)) == ".zip";
          if (!zip) request_disc(path);
-@@ -1204,7 +1211,6 @@
+@@ -1205,7 +1213,6 @@
  }
 
  void App::screen_event(const SDL_Event& e) {
@@ -489,7 +515,7 @@
      if (shader_wait_.active()) shader_wait_.on_event(e);
      else if (!screens_.empty()) screens_.back()->on_event(*this, e);
  }
-@@ -1247,7 +1253,7 @@
+@@ -1248,7 +1255,7 @@
      if (benchmark_ && !benchmark_->write_result(*this)) LOG_ERROR("Benchmark: could not write %s", benchmark_->config().output_path.c_str());
      if (profile_report_on_exit_ && gt3r::global_profiler().frame_count() > 0)
          LOG_INFO("\n%s", gt3r::global_profiler().format_report().c_str());
@@ -498,7 +524,7 @@
      // The device test's copy ended before its result (the player closed it): a stop, not a failure.
      if (device_runner_ && !device_runner_->done()) device_runner_->stop();
      recorder_.reset(); // (the video and its sound closed)
-@@ -1289,7 +1295,7 @@
+@@ -1290,7 +1297,7 @@
      // Its time from the first drawing, a frame's step at most a 30th of a second (the race's first pictures may be long ones:
      // the fade is seen whole).
      const Uint64 now = SDL_GetTicksNS();

@@ -39,6 +39,7 @@ struct Catalog {
     std::vector<CourseEntry> tracks;
     std::vector<size_t> circuits;
     std::map<std::string,std::string> enemy_bikes;
+    bool courses_only=false; // the bikes are older than the courses (rescan_courses)
     size_t bike(const std::string& name) const;
     size_t track(const std::string& name) const;
     std::vector<size_t> opponents(size_t player, int count) const;

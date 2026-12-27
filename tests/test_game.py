@@ -1919,6 +1919,18 @@ class GameTest(GameHarness, unittest.TestCase):
         self.run_game("bad_bike", "wait180", "TT ride tt_laguna ttsu0020 slots=4", "paint=0",
                       screen="race", trace_input=True)
 
+    def test_launcher_catalog(self):
+        recipes = self.data / "mods" / "club" / "courses"
+        recipes.mkdir(parents=True)
+        (recipes / "club_ring.ini").write_text("[course]\nname = Club Ring\nbase = tt_tsukuba\n")
+        # Quick race, Bike database and Home share one catalog. Turning a mod off replaces it.
+        log = self.run_game("host_pages", "wait40,down,wait9,cross,wait60,triangle,wait12," + "down,wait9," * 3 +
+                            "cross,wait60,triangle,wait12,right,wait9,up,wait9,up,wait9,shot:host_home,cross,wait40," +
+                            "down,wait9," * 4 + "cross,wait20,shot:host_mod,cross,wait20,triangle,wait12,triangle,wait12,"
+                            "left,wait9,up,wait9,cross,wait60,shot:host_quick,triangle,wait12,cross,wait60", screen="hub")
+        self.assertEqual(re.findall(r"TT catalog (\w+) bikes=(\d+) tracks=(\d+)", log),
+                         [("US", "132", "43"), ("US", "132", "42")])
+
     # The end of the Revisited pause list is always Suspend, Exit.
     # Only the rows above them depend on course and controller features.
     SUSPEND = "start,wait46,select,wait15," + "down," * 13 + "up,wait18,cross,wait25,"
@@ -2595,6 +2607,32 @@ class RegionalGameTest(GameHarness, unittest.TestCase):
                 self.run_game("title", "wait120", f"region=uk language={expected}",
                               "TT focus arcade TTArcadeProject::TopRoot", "mpeg/tt_pal/start_game.pss",
                               "25.00 pictures a second", language=code)
+
+    @unittest.skipUnless(EU_DISC, "set TTR_DISC_EU for the European menus")
+    def test_launcher_language(self):
+        self.disc = EU_DISC
+        # Open Quick race in English, choose French in the game, then return to the launcher.
+        log = self.run_game("host_language", "wait40,down,wait9,cross,wait60,triangle,wait12,up,wait9,cross,wait32,"
+                            "start,wait250,down,wait40,cross,wait180,type:l,wait48,enter,wait70,cross,wait112,cross,wait96,"
+                            "cross,wait96,cross,wait355,triangle,wait120,select,wait60,down,wait9,cross,wait60,shot:host_quick",
+                            screen="hub", language="GB")
+        self.assertEqual(re.findall(r"TT (catalog|language) (\w+)", log), [("catalog", "GB"), ("language", "FR")])
+
+    def test_launcher_disc(self):
+        discs = [(image, serial) for image, serial, _ in (*REGIONAL_DISCS, (DISC, "SCUS-97502", "us")) if image]
+        if len(discs) < 2:
+            self.skipTest("Set disc images for two regions")
+        with (self.data / "config.ini").open("a") as config:
+            config.write("[game]\nstart = hub\n")
+        for image, _ in reversed(discs):
+            self.disc = image
+            self.run_game("host_disc", "wait20", screen="hub")
+        # The current disc leads the library. The oldest one is last.
+        switch = "up,wait9,cross,wait30," + "down,wait9," * len(discs) + "cross,wait60,"
+        log = self.run_game("host_switched", "wait40," + switch * len(discs) + "wait9", screen="hub")
+        languages = {"SCUS-97502": "US", "SCES-53372": "GB", "SCPS-15105": "JP"}
+        order = [discs[0], *reversed(discs)]
+        self.assertEqual(re.findall(r"TT catalog (\w+)", log), [languages[serial] for _, serial in order])
 
     def test_international_endings(self):
         for image, serial, movies, first_award in ((EU_DISC, "SCES-53372", "tt_pal", 187),
