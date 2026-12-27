@@ -860,7 +860,7 @@
 -#include "formats/pcsx2_textures.h"
  #include "race/custom_cameras.h"
 
- #include "base/build_info.h"
+ #include "app/frame_rate_choices.h"
 @@ -99,7 +99,9 @@
      enum Page { kDisplay, kAudio, kControls, kViews, kDisc, kMods, kTouch, kPages };
      static_assert(int(kDisplay) == kDisplayPage && int(kMods) == kModsPage && int(kDisc) == kDiscPage);

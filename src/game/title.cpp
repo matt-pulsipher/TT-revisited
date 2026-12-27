@@ -40,7 +40,11 @@ class Title final:public RaceProjects {
         SDL_RenderCoordinatesFromWindow(app.renderer(),safe.x,safe.y,&x,&y);
         const float left=std::max(5.f,x+4);
         const float band=ui.picture43().x-left-4;
-        const float w=band>=70?std::min(105.f,band):90.f;
+        // A phone can be driven by a controller. Allow space for the mapped
+        // button, including names such as Share and Create.
+        const char* label=ui.touch()?"TTR menu":"{Select} TTR menu";
+        const float needed=Ui::measure(label,14)+14;
+        const float w=std::max(needed,band>=70?std::min(105.f,band):90.f);
         // Prefer the unused bar beside the 4:3 picture. On narrower
         // screens reserve the upper corner, clear of the title choices.
         shortcut={left,std::max(4.f,y+3),w,app.touch_ui()?45.f:32.f};
@@ -48,7 +52,7 @@ class Title final:public RaceProjects {
         const auto face=gt3r::inset(shortcut,1,(shortcut.h-28)/2);
         ui.fill(face.x,face.y,face.w,face.h,{31,33,36,224});
         ui.fill(face.x,face.y,3,face.h,{214,43,45});
-        ui.label(face,app.touch_ui() || w<91?"TTR menu":"{Select} TTR menu",14,ui.palette().ink,0.5f);
+        ui.label(face,label,14,ui.palette().ink,0.5f);
     }
 public:
     explicit Title(App& app,Entry entry=Entry::PowerOn)

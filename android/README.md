@@ -18,6 +18,15 @@ Choose your ISO or CHD from the system picker. The playtest uses
 `org.ttrevisited.ttr.playtest` with its own saves and settings. A debug
 build can be updated in place only with the same signing key.
 
+### Frame rate
+
+Under **Settings → Display**, the 90 and 120 fps targets appear on displays
+with matching modes at the current resolution. **Unlimited** asks Android
+for the fastest mode. **Automatic** thermal control limits rendering to
+that refresh rate and can reduce high targets to 60 fps as the phone warms
+up. The 30 and 60 fps targets stay fixed. For uncapped rendering choose
+**Unlimited**, **Thermal control → Off** and **VSync → Lowest input delay**.
+
 ## Meta Quest
 
 Use the headset build on Quest. It includes the OpenXR loader and a separate
