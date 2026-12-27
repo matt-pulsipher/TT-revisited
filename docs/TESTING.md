@@ -12,6 +12,24 @@ use a single-configuration build with executables in `build/`.
 | [Multiplayer](ONLINE.md#testing) | A local ISO. The native test runs on loopback. UI tests start separate game processes. |
 | [Original program comparisons](#optional-research-inputs) | The specific disc, captures or recordings named in each test. |
 
+## Sharing a machine
+
+After configuring a checkout, use the engine's Python 3 helper on macOS or
+Linux to coordinate concurrent builds and tests across worktrees. Set
+`TTR_DISC` as below before running the smoke tests.
+
+```sh
+python3 engine/gt3r/tools/with_jobs.py cmake --build build --target ttr tt_ride_test -j @jobs
+TTR_GAME_UI=1 python3 engine/gt3r/tools/with_jobs.py python3 tests/test_game.py smoke -v
+```
+
+The helper replaces `@jobs` with the available worker count and waits when
+all slots are in use. A serial command without the placeholder takes one
+slot. Only wrapped commands participate. Use the same `REVISITED_JOBS` in
+all shells to override the CPU and RAM estimate, or put `--max-jobs 4`
+before a command to limit just that run. Each checkout keeps its own build
+directory. See the [worker pool details](../engine/gt3r/docs/dev/TESTING.md#sharing-a-machine).
+
 ## Desktop smoke tests
 
 Replace the path with your own US disc image. This is the shortest build for
