@@ -27,7 +27,9 @@ class Results {
     bool school=false,challenge=false,championship=false,first_round=false;
     int phase=0;
     HudState goals;
-    std::unique_ptr<render::View3D> view;
+    // SDL queues the composites until the frame is presented. Each bike
+    // needs its own target until then. A trophy uses the first one alone.
+    std::array<std::unique_ptr<render::View3D>,tt::race::kMaxField> views;
     std::unique_ptr<render::GpuModel> trophy;
     gt4r::race::LicenseTrophy movement;
     App& host;

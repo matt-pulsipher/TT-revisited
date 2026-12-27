@@ -1664,11 +1664,12 @@ public:
         return playing() && !editor && !shoot && !results && !preview_paused &&
                !(playback && playback->paused()) && !(network && network->menu());
     }
-    bool back_is_start() const override {return playing()&&!editor&&!shoot&&!(network && network->menu());}
-    bool touch_nitrous() const override {return playing();}
+    bool back_is_start() const override {return touch_layout()==gt3r::TouchLayout::Driving;}
+    bool touch_nitrous() const override {return touch_layout()==gt3r::TouchLayout::Driving;}
     gt3r::TouchLayout touch_layout() const override {
         if(network && network->menu())return gt3r::TouchLayout::None;
-        return playing()&&!editor&&!shoot?gt3r::TouchLayout::Driving:gt3r::TouchLayout::Menu;
+        // The field keeps running while the results movie owns input.
+        return playing()&&!results&&!editor&&!shoot?gt3r::TouchLayout::Driving:gt3r::TouchLayout::Menu;
     }
     void on_event(App&,const SDL_Event& e)override {
         if(network)return; // focus changes cannot pause a shared race

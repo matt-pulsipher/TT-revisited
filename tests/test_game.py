@@ -2232,20 +2232,48 @@ class GameTest(GameHarness, unittest.TestCase):
                       trace_sound=True)
 
     def test_duel_finish(self):
+        from unittest.mock import patch
         (self.data / "gt4r-options.txt").write_text(
             'race_laps = 1\ntire_damage = 2\npenalty_type = "SPEED_LIMITATION"\n'
             'race_display_config = 1\nrace_display_lap = 0\nrace_display_suggested_gear = 0\n')
         driver = APP.with_name("tt_ride_test" + APP.suffix)
         ride = subprocess.run([driver, DISC, "duel", "--keys"], capture_output=True,
                               check=True, text=True, timeout=120).stdout.splitlines()[-1]
-        keys = (self.laguna_start() + "wait9," + ride +
+        start = self.laguna_start().replace("wait55,cross", "wait54,shot:helmet,cross", 1)
+        keys = (start + "wait9," + ride +
                 ",wait565,shot:result,cross,wait305,shot:movie,up,wait121,shot:opponent,"
                 "down,wait117,shot:player,start,wait261")
-        log = self.run_game("duel", keys, "TT Single results first=2 tick=8263",
-                            "TT panels slot=0 place=0.00 times=0.00 event=",
-                            "place=1.00 times=0.00 event=T1   0'35.718 gap=+ 0'02.576",
-                            "event=L1/1   2'14.675 gap=+ 0'04.789",
-                            "TT playback tt_laguna ttho0008 slots=2 hold=0 ghost=0", trace_meters=True)
+        with patch.dict(os.environ, GT4R_TOUCH="1", GT4R_WINDOW="1280x720"):
+            log = self.run_game("duel", keys, "TT Single results first=2 tick=8263",
+                                "TT panels slot=0 place=0.00 times=0.00 event=",
+                                "place=1.00 times=0.00 event=T1   0'35.718 gap=+ 0'02.576",
+                                "event=L1/1   2'14.675 gap=+ 0'04.789",
+                                "TT playback tt_laguna ttho0008 slots=2 hold=0 ghost=0", trace_meters=True)
+
+        def count_color(shot, rect, match):
+            data = (self.data / (shot + ".png")).read_bytes()
+            w, h = struct.unpack_from(">II", data, 16)
+            pixels, stride, channels = png_rows(data, w, h)
+            x0, y0, x1, y1 = rect
+            total = 0
+            for y in range(y0 * h // 480, y1 * h // 480):
+                self.assertEqual(pixels[y * stride], 0, "Expected unfiltered screenshot rows")
+                for x in range(x0 * w // 640, x1 * w // 640):
+                    at = y * stride + 1 + x * channels
+                    total += match(*pixels[at:at + 3])
+            return total
+
+        # The pink Square glyph is inside the captured 4:3 area even on a wide display.
+        for shot in ("title", "helmet", "grid", "result"):
+            self.assertGreater(count_color(shot, (593, 365, 628, 411),
+                                           lambda r, g, b: r > g + 50 and b > g + 35), 40, shot)
+        # Only the second finisher (Honda FTR) has a red frame. A shared
+        # render target used to put the same red bike in both rows.
+        def red_frame(y):
+            return count_color("result", (93, y, 138, y + 20),
+                               lambda r, g, b: r > 50 and r > 1.5 * max(g, b))
+
+        self.assertGreater(red_frame(178), red_frame(138) + 10)
         live, replay = log.split("TT playback", 1)
         self.assertIn("TTQuickArcadeProject::ArcadeRoot", replay)
         self.assertIn("wear=1 tires=00fc08,00fc00", live)
