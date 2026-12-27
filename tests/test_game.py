@@ -939,7 +939,8 @@ class GameTest(GameHarness, unittest.TestCase):
                       "TT request license lt10001", "TT command COMMAND_START",
                       "TT ride tt_testcourse_500m ttya0013 slots=1 hold=479 ghost=0",
                       "TT result uslt10001 ms=28066 place=1 Gold saved=1",
-                      "TT test board code=2 grade=0 movie=1 orbit=0", "TT test exit retry=0", "Sound: stream bgm/us/tt_license_start.ads",
+                      "TT test board code=2 grade=0 movie=1 orbit=0", "TT license staff result=1 tick=1926",
+                      "TT test exit retry=0", "Sound: stream bgm/us/tt_license_start.ads",
                       "TT School preview last ride uslt10001 frames=",
                       "TT display slot=0 view=1 metric=1 line=1", "TT command COMMAND_SAVE_GHOST",
                       "LaboModeProject::SaveReplayRoot", "Sound: stream bgm/us/tt_gold.ads",
@@ -1320,6 +1321,12 @@ class GameTest(GameHarness, unittest.TestCase):
         live, retry = log.split("TT test exit retry=1")
         for attempt in (live, retry):
             self.assertEqual(re.findall(r"Sound: (count_[ds]) at", attempt), ["count_s"])
+        # The failure movie keeps the bike moving in its left-hand window.
+        for shot in ("fallen", "choices"):
+            image = (self.data / (shot + ".png")).read_bytes()
+            w, h = struct.unpack_from(">II", image, 16)
+            self.assertFalse(has_detail(image, w, h, rect=(100, 10, 540, 105)))
+            self.assertTrue(has_detail(image, w, h, rect=(75, 138, 350, 337)))
         self.assertNotIn("challenge = ", self.card.read_text())
 
     def test_challenge_and_prize(self):
@@ -2688,6 +2695,7 @@ class RegionalGameTest(GameHarness, unittest.TestCase):
                 lesson = region + "lt10001"
                 self.run_game(region + "_lesson", N1_REPLAY, f"region={region} language={language}",
                               f"TT result {lesson} ms={ms} place=1 {medal} saved=1",
+                              "TT license staff result=1",
                               f"TT display slot=0 view=1 metric={int(region != 'us')}",
                               f"TT School preview last ride {lesson} frames=", "TT command COMMAND_SAVE_GHOST",
                               f"Sound: stream bgm/{region}/tt_{medal.lower()}.ads",

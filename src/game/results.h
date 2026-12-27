@@ -43,6 +43,7 @@ public:
     Results(App&,RaceHud&,const tt::race::Session&,const Ride&,const std::vector<const Bike*>&);
     bool is_test()const{return school || challenge;}
     bool has_movie()const{return bool(player);}
+    SDL_FRect test_view(Ui&)const;
     bool orbit()const{return test.orbit;}
     int grade()const{return test.grade;}
     bool test_exit(gt3r::u32 edges){return challenge && test.step(edges);}

@@ -160,6 +160,25 @@ void Results::load_trophy() {
     movement.start(kind);
 }
 
+SDL_FRect Results::test_view(Ui& ui)const {
+    const SDL_FRect full{0,0,ui.width(),ui.height()};
+    if(!player || test.grade<3)return full;
+    // The failure movie animates its live "screen" from full size to
+    // the left of the verdict. Use this frame's track, including its box.
+    gt4r::game_area::set_width(ui.width());
+    const auto page=RaceHud::canvas();
+    for(const auto& d:player->draw_list()) {
+        if(!d.box || (d.external!="screen" && d.external!="_EXT"))continue;
+        const float sx=page.w/640.f,sy=page.h/480.f;
+        const auto& box=*d.box;
+        const float w=sx*d.m[0]*(box.x1-box.x0),h=sy*d.m[3]*(box.y1-box.y0);
+        if(w<=0 || h<=0)continue;
+        ui.fill(0,0,full.w,full.h,{0,0,0,255});
+        return {page.x+sx*(d.m[4]+d.m[0]*box.x0),page.y+sy*(d.m[5]+d.m[3]*box.y0),w,h};
+    }
+    return full;
+}
+
 void Results::models(Ui& ui,std::span<const RaceHud::MovieExternal> ext,
                      const std::vector<std::unique_ptr<BikeVisual>>& bikes,render::DrawOptions options) {
     using namespace render;
