@@ -29,6 +29,13 @@ The suite covers first launch, touch controls, settings, a duel, split screen,
 saves, the editor, a license replay, a challenge and a championship.
 For manual checks, see the [release checklist](GAME.md#release-checks).
 
+The first check that needs a default US rider creates one through the UI and
+verifies the save. Other checks with an untouched default profile start from
+copies of those files in their own temporary directories. The copies live
+only for that test class. First launch, starter selection, regional discs
+and tests with custom profiles still run their own setup. Running one test
+on its own also exercises rider creation when it needs a default rider.
+
 ## Build the test tools
 
 Run this once before the suites below. It builds the native test drivers,

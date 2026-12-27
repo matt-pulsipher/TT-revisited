@@ -100,13 +100,15 @@ REGIONAL_DISCS = ((EU_DISC, "SCES-53372", "uk"), (JP_DISC, "SCPS-15105", "jp"))
 
 class GameHarness:
     disc = DISC
+    DEFAULT_COUNTER = 0xA0000000
+    DEFAULT_CONFIG = "[video]\naspect = 4:3\nloading_page = quick\n"
 
     def setUp(self):
-        self.menu_counter = 0xA0000000
+        self.menu_counter = self.DEFAULT_COUNTER
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.data = Path(temp.name)
-        (self.data / "config.ini").write_text("[video]\naspect = 4:3\nloading_page = quick\n")
+        (self.data / "config.ini").write_text(self.DEFAULT_CONFIG)
 
     def run_game(self, name, keys, *expected, wide=False, trace_input=False, screen="title",
                  trace_sound=False, trace_effects=False, trace_meters=False, trace_camera=False, trace_video=False,
@@ -450,8 +452,36 @@ class GameTest(GameHarness, unittest.TestCase):
                 "right,wait30,cross,wait240,down,wait42,cross,wait291,shot:grid")
     PRACTICE_VISIT = "wait84,down,wait18,cross,wait310," + PRACTICE + ",triangle,wait315,shot:done"
 
+    _rider_files = None
+
+    def use_default_rider(self):
+        """Start from the same UI-verified US rider in each fresh profile."""
+        config = self.data / "config.ini"
+        if (self.disc != DISC or self.menu_counter != self.DEFAULT_COUNTER or
+                list(self.data.iterdir()) != [config] or config.read_text() != self.DEFAULT_CONFIG):
+            self.create_rider()
+            return
+
+        cls = type(self)
+        if cls._rider_files is None:
+            self.create_rider()
+            # Copy only the durable inputs. The music index contains the old
+            # temporary path, and logs and pictures belong to the creating test.
+            files = (self.card, self.card.with_name("active"), config, self.data / "gt4r-options.txt")
+            if not all(path.is_file() for path in files):
+                return
+            cls._rider_files = tuple((path.relative_to(self.data), path.read_bytes()) for path in files)
+            cls.addClassCleanup(setattr, cls, "_rider_files", None)
+            return
+
+        for relative, contents in cls._rider_files:
+            path = self.data / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(contents)
+        self.card = self.data / "tt" / "riders" / "rider-1.ttr"
+
     def test_saved_games(self):
-        self.create_rider()
+        self.use_default_rider()
         original = self.card.read_bytes()
         active = self.card.parent / "active"
         second = self.card.with_name("rider-2.ttr")
@@ -479,11 +509,11 @@ class GameTest(GameHarness, unittest.TestCase):
             self.assertEqual(active.read_text(), slot.name)
 
     def test_save_editor(self):
-        self.create_rider()
+        self.use_default_rider()
         self.check_editor("us")
 
     def test_editor_rider_imports(self):
-        self.create_rider()
+        self.use_default_rider()
         active = self.card.with_name("active")
         before = self.card.read_bytes(), active.read_bytes()
         imports = self.data / "imports"
@@ -500,7 +530,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertFalse((self.data / "replays").exists())
 
     def test_editor_file_picker(self):
-        self.create_rider()
+        self.use_default_rider()
         original = self.card.read_bytes()
         choose = "wait48,down,wait14,down,wait14,cross,wait28,start,wait26"
         import_rider = "wait48,down,wait20,cross,wait45"
@@ -538,7 +568,7 @@ class GameTest(GameHarness, unittest.TestCase):
     def test_editor_challenge_prize(self):
         # An edited win is a record only. The separate prize action
         # hands the exact paint to the project's normal award pages.
-        self.create_rider()
+        self.use_default_rider()
         self.run_game("host_prize", "wait34,cross,wait21" + ",r1,wait13" * 4 +
                       ",down,wait16,right,wait16,r1,wait15,shot:host_earned,cross,wait16,"
                       "shot:host_color,cross,wait16,shot:host_confirm,cross,wait16,start,wait24",
@@ -603,7 +633,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertFalse(list((self.data / "tt" / "backups").glob("*.ttr")))
 
     def test_manual_save(self):
-        self.create_rider()
+        self.use_default_rider()
         options = self.data / "gt4r-options.txt"
         with options.open("a") as f:
             f.write("\nauto_save = 0\n")
@@ -680,7 +710,7 @@ class GameTest(GameHarness, unittest.TestCase):
                 self.create_rider(model, paint)
 
     def test_bike_details(self):
-        self.create_rider()
+        self.use_default_rider()
         log = self.run_game("details_home", "wait84,down,wait18,cross,wait296,cross,wait249,right,wait33,"
                             "down,wait39,cross,wait203," + "right,wait34," * 7 + "shot:details,cross,wait235,shot:doc,"
                             + "down,wait42," * 3 + "shot:more," + "up,wait42," * 3 + "shot:back,triangle,wait188",
@@ -700,7 +730,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertLess(sum(a != b for a, b in zip(first, back)), changed // 3)
 
     def test_riding_form_replay(self):
-        self.create_rider()
+        self.use_default_rider()
         original = self.card.read_text()
         # The first visit opens School. Select Home, Riding Form and
         # raise Form A's torso roll ten steps. Close both menu pages.
@@ -730,7 +760,7 @@ class GameTest(GameHarness, unittest.TestCase):
                  "cross,wait256,right,wait31,cross,wait241,down,wait42,shot:rival,cross,wait291,shot:grid,")
 
     def test_editor_sheets(self):
-        self.create_rider()
+        self.use_default_rider()
         # Select Set B, raise rear preload, copy to C and save. The next
         # process must apply B when building both the grid and the ride.
         edit = ("wait33,cross,wait13,r1,wait12,down,wait10,down,wait10,cross,wait12,shot:host_bike,"
@@ -748,7 +778,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertEqual(rows, ["ttho0032 paint=1 preload=6/7"] * 2)
 
     def test_free_race_sheets(self):
-        self.create_rider()
+        self.use_default_rider()
         grid = self.FREE_RACE
         # Choose Set B on the quick page, raise rear preload to seven and apply.
         edit = ("right,wait24,cross,wait231,up,wait26,cross,wait26,down,wait26,cross,wait161,cross,"
@@ -773,7 +803,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertEqual(len({data for _, data in by_slot[1]}), 1)
 
     def test_photo_ride_and_course_days(self):
-        self.create_rider()
+        self.use_default_rider()
         # First visit accepts the starting motorcycle. Exit two quick
         # pages without starting so neither has a lap or any mileage.
         self.run_game("practice_day", self.PRACTICE_VISIT,
@@ -832,11 +862,11 @@ class GameTest(GameHarness, unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("TTR_GAME_SCHOOL") == "1", "full school career through the UI")
     def test_school_career(self):
-        self.create_rider()
+        self.use_default_rider()
         self.drive_school("us")
 
     def test_license_retry_controls(self):
-        self.create_rider()
+        self.use_default_rider()
         start = ("wait80,down,wait30,cross,wait140,cross,wait130,cross,wait120,"
                  "cross,wait150,cross,wait190,cross,wait590,")
         log = self.run_game("retry_license", start + self.pause_and_retry() + "wait585",
@@ -857,7 +887,7 @@ class GameTest(GameHarness, unittest.TestCase):
         # Use a real demonstration as a Theater ride. Save both exposures
         # on a new rider's card and open the negative in another process.
         self.recorded_demo("uslt20005")
-        self.create_rider()
+        self.use_default_rider()
         folder = self.data / "replays"
         folder.mkdir(exist_ok=True)
         (folder / "tandem.ttrp").write_bytes((self.data / "demonstrations/uslt20005.ttrp").read_bytes())
@@ -877,7 +907,7 @@ class GameTest(GameHarness, unittest.TestCase):
 
     def test_recorded_school(self):
         self.recorded_demo("uslt10001")
-        self.create_rider()
+        self.use_default_rider()
         with (self.data / "gt4r-options.txt").open("a") as settings:
             settings.write('automatic_gear = 0\nlicense_transmission_MT = 0\n'
                            'professional_control_1p = "PRO"\nsteering_assist_1p = "SIMULATION"\n'
@@ -908,7 +938,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.check_manual_license()
 
     def check_manual_license(self, reject=False):
-        self.create_rider()
+        self.use_default_rider()
         with (self.data / "gt4r-options.txt").open("a") as settings:
             settings.write('automatic_gear = 0\nlicense_transmission_MT = 0\n'
                            'professional_control_1p = "PRO"\nsteering_assist_1p = "SIMULATION"\n'
@@ -930,7 +960,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertIn("separate=1 auto_tuck=0 rumble=1 manual=1 steering=3", live)
 
     def save_lesson(self):
-        self.create_rider()
+        self.use_default_rider()
         # Start on the map, go to School, hold the accelerator through the
         # starting sequence, stop in the marked box, then save from the quick menu.
         with (self.data / "gt4r-options.txt").open("a") as settings:
@@ -1195,7 +1225,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertEqual(saved.read_bytes(), before)
         self.assertFalse(list(self.data.rglob("*.ttr")))
         # A personal School best run doubles as a loadable ghost.
-        self.create_rider()
+        self.use_default_rider()
         self.run_game("imported_ghost", "wait80,down,wait30,cross,wait140,cross,wait130,cross,wait120,"
                       "cross,wait150,cross,wait190,right,right,right,wait38,cross,wait180,shot:entry,"
                       "cross,wait253,left,left,left,wait55,shot:loaded,cross,wait710,shot:race",
@@ -1307,7 +1337,7 @@ class GameTest(GameHarness, unittest.TestCase):
                 "shot:quick,cross")
 
     def test_challenge_foul_retry(self):
-        self.create_rider()
+        self.use_default_rider()
         # Let the motion finish and choose the movie's default Retry item.
         # The live session keeps advancing after recording has closed.
         log = self.run_game("foul", self.start_ftr() + ",wait800,shot:fallen,wait203,shot:choices,"
@@ -1318,7 +1348,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertNotIn("challenge = ", self.card.read_text())
 
     def test_challenge_and_prize(self):
-        self.create_rider()
+        self.use_default_rider()
         # Generate host controls on the same disc. The rider has to win by
         # leading for ten seconds, even though the final sort puts it second.
         driver = APP.with_name("tt_ride_test" + APP.suffix)
@@ -1409,7 +1439,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertRegex(log, r"Movie mpeg/tt/opening_us\.pss: Dolby Digital (5\.1|unavailable, using standard audio)")
 
     def test_loading_pages(self):
-        self.create_rider()
+        self.use_default_rider()
         self.card.write_text(self.card.read_text().replace("days = 0", "days = 2"))
         # A fresh configuration must show the disc loading pages by default.
         (self.data / "config.ini").write_text("[video]\naspect = 4:3\n")
@@ -1420,7 +1450,7 @@ class GameTest(GameHarness, unittest.TestCase):
 
     def championship_entry(self, preview=False, model='yamaha_tmax_rm_05', index=6):
         # Give this temporary rider the required racing model.
-        self.create_rider()
+        self.use_default_rider()
         save = self.card.read_text().replace("days = 0", "days = 2")
         # Both the selected paint in [tt] and the owned paint in [bikes]
         # must refer to the same copy of the replacement model.
@@ -1534,7 +1564,7 @@ class GameTest(GameHarness, unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("TTR_GAME_SERIES") == "1", "three-lap career entry")
     def test_street_race_from_garage(self):
-        self.create_rider()
+        self.use_default_rider()
         # Same Forza Z color as the Grand Valley East reference slot.
         initial = self.card.read_text().replace("days = 0", "days = 2")
         self.card.write_text(initial.replace("paint = 1\n", "paint = 4\n", 1)
@@ -2025,7 +2055,7 @@ class GameTest(GameHarness, unittest.TestCase):
     def test_options_from_grid(self):
         # Enter Options with the preview already loaded. Disable vibration
         # and choose Semi-Pro, then return, start and leave via pause.
-        self.create_rider()
+        self.use_default_rider()
         log = self.run_game("grid_options",
                             "wait64,cross,wait60,cross,wait90,cross,wait100,cross,wait110,cross,wait45,"
                             "cross,wait55,cross,wait55,cross,wait160,right,wait24,right,wait24,cross,wait185,"
@@ -2071,7 +2101,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertEqual(held, ["1/0", "1/0", "0/8", "0/8"])
 
     def test_pause_and_demo_picture(self):
-        self.create_rider()
+        self.use_default_rider()
         file = self.data / "gt4r-options.txt"
         with file.open("a") as settings:
             settings.write('race_color_correction = "1 -2 -3 4"\nreplay_color_correction = "-2 0 1 1"\n')
@@ -2091,7 +2121,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertIn('replay_color_correction = "-2 0 1 1"', file.read_text())
 
     def test_extended_views(self):
-        self.create_rider()
+        self.use_default_rider()
         with (self.data / "gt4r-options.txt").open("a") as settings:
             settings.write('view_type = "SUBJECTIVE"\nview_type_2p = "SUBJECTIVE"\n')
         config = self.data / "config.ini"
@@ -2114,7 +2144,7 @@ class GameTest(GameHarness, unittest.TestCase):
                       "TT display slot=1 view=0", trace_input=True)
 
     def test_bike_detail_and_shake(self):
-        self.create_rider()
+        self.use_default_rider()
         with (self.data / "gt4r-options.txt").open("a") as settings:
             settings.write('view_type = "SUBJECTIVE"\n')
         config = self.data / "config.ini"
@@ -2309,7 +2339,7 @@ class GameTest(GameHarness, unittest.TestCase):
             self.assertRegex(before, rf"TT meter frame=\d+ slot={slot} .* {colors}")
 
     def test_battle_retry_controls(self):
-        self.create_rider()
+        self.use_default_rider()
         start = self.two_riders()
         log = self.run_game("retry_battle", start + "wait700," + self.pause_and_retry(True) + "wait740",
                             "TT request split_battle", trace_input=True)
@@ -2433,7 +2463,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertFalse(list(self.data.rglob("*.ttr")))
         # TT Mode's Practice menu lists best runs for this bike and course.
         # The full visit lives in the same folder and must remain intact.
-        self.create_rider()
+        self.use_default_rider()
         (self.data / "gt4r-options.txt").write_text("automatic_ghost = 0\n")
         practice = ("wait84,down,wait18,cross,wait310,cross,wait202,down,wait55,cross,wait268,"
                     "down,wait47,cross,wait255,cross,wait286,")
@@ -2444,7 +2474,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertEqual(full.read_bytes(), original_file)
 
     def test_trial_ghost(self):
-        self.create_rider()
+        self.use_default_rider()
         driver = APP.with_name("tt_ride_test" + APP.suffix)
         ride = subprocess.run([driver, DISC, "trial", "--keys"], capture_output=True,
                               check=True, text=True, timeout=120).stdout.splitlines()[-1]
@@ -2683,6 +2713,68 @@ class RegionalGameTest(GameHarness, unittest.TestCase):
                 if options.exists():
                     self.assertIn(f'language = "{language}"', options.read_text())
                     previous[options] = options.read_bytes()
+
+
+class RiderFixtureTest(unittest.TestCase):
+    def test_default_rider_is_private_to_each_profile(self):
+        class Stub(GameTest):
+            _rider_files = None
+            launches = 0
+            save_options = True
+
+            def create_rider(self):
+                Stub.launches += 1
+                self.card = self.data / "tt" / "riders" / "rider-1.ttr"
+                self.card.parent.mkdir(parents=True)
+                self.card.write_bytes(b"original")
+                self.card.with_name("active").write_text(self.card.name)
+                if self.save_options:
+                    (self.data / "gt4r-options.txt").write_bytes(b"options")
+                (self.data / "config.ini").write_bytes(b"configured")
+                (self.data / "music_songs.txt").write_text(str(self.data))
+
+        def fresh():
+            test = Stub()
+            test.setUp()
+            self.addCleanup(test.doCleanups)
+            return test
+
+        self.addCleanup(Stub.doClassCleanups)
+        first = fresh()
+        first.use_default_rider()
+        first.card.write_bytes(b"changed")
+        first.card.with_name("active").unlink()
+        second = fresh()
+        second.use_default_rider()
+        self.assertEqual(Stub.launches, 1)
+        self.assertEqual(second.card.read_bytes(), b"original")
+        self.assertEqual(second.card.with_name("active").read_text(), second.card.name)
+        self.assertEqual((second.data / "config.ini").read_bytes(), b"configured")
+        self.assertEqual((second.data / "gt4r-options.txt").read_bytes(), b"options")
+        self.assertFalse((second.data / "music_songs.txt").exists())
+        self.assertEqual(first.card.read_bytes(), b"changed")
+
+        for change in ("disc", "counter", "config", "files"):
+            with self.subTest(change=change):
+                test = fresh()
+                if change == "disc":
+                    test.disc = object()
+                elif change == "counter":
+                    test.menu_counter += 1
+                elif change == "config":
+                    (test.data / "config.ini").write_text("[video]\n")
+                else:
+                    (test.data / "saved").touch()
+                before = Stub.launches
+                test.use_default_rider()
+                self.assertEqual(Stub.launches, before + 1)
+
+        Stub.doClassCleanups()
+        self.assertIsNone(Stub._rider_files)
+        partial = fresh()
+        partial.save_options = False
+        partial.use_default_rider()
+        self.assertIsNone(Stub._rider_files)
 
 
 def smoke():
