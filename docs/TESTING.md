@@ -31,8 +31,10 @@ For manual checks, see the [release checklist](GAME.md#release-checks).
 
 The first check that needs a default US rider creates one through the UI and
 verifies the save. Other checks with an untouched default profile start from
-copies of those files in their own temporary directories. The copies live
-only for that test class. First launch, starter selection, regional discs
+copies of those files in their own temporary directories. The three replay
+tests that need a saved lesson also share the result of one verified ride.
+Each uses its own copy of the save and replay. The copies live only for
+that test class. First launch, starter selection, regional discs
 and tests with custom profiles still run their own setup. Running one test
 on its own also exercises rider creation when it needs a default rider.
 

@@ -453,32 +453,41 @@ class GameTest(GameHarness, unittest.TestCase):
     PRACTICE_VISIT = "wait84,down,wait18,cross,wait310," + PRACTICE + ",triangle,wait315,shot:done"
 
     _rider_files = None
+    _lesson_files = None
 
-    def use_default_rider(self):
-        """Start from the same UI-verified US rider in each fresh profile."""
+    def fresh_profile(self):
         config = self.data / "config.ini"
-        if (self.disc != DISC or self.menu_counter != self.DEFAULT_COUNTER or
-                list(self.data.iterdir()) != [config] or config.read_text() != self.DEFAULT_CONFIG):
-            self.create_rider()
-            return
+        return (self.disc == DISC and self.menu_counter == self.DEFAULT_COUNTER and
+                list(self.data.iterdir()) == [config] and config.read_text() == self.DEFAULT_CONFIG)
 
+    def remember_profile(self, slot, *extra):
+        # Keep only durable inputs. The music index contains the old
+        # temporary path, and logs and pictures belong to the creating test.
+        files = (self.card, self.card.with_name("active"), self.data / "config.ini",
+                 self.data / "gt4r-options.txt", *extra)
+        if not all(path.is_file() for path in files):
+            return
         cls = type(self)
-        if cls._rider_files is None:
-            self.create_rider()
-            # Copy only the durable inputs. The music index contains the old
-            # temporary path, and logs and pictures belong to the creating test.
-            files = (self.card, self.card.with_name("active"), config, self.data / "gt4r-options.txt")
-            if not all(path.is_file() for path in files):
-                return
-            cls._rider_files = tuple((path.relative_to(self.data), path.read_bytes()) for path in files)
-            cls.addClassCleanup(setattr, cls, "_rider_files", None)
-            return
+        snapshot = tuple((path.relative_to(self.data), path.read_bytes()) for path in files)
+        setattr(cls, slot, snapshot)
+        cls.addClassCleanup(setattr, cls, slot, None)
 
-        for relative, contents in cls._rider_files:
+    def restore_profile(self, files):
+        for relative, contents in files:
             path = self.data / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(contents)
         self.card = self.data / "tt" / "riders" / "rider-1.ttr"
+
+    def use_default_rider(self):
+        """Start from the same UI-verified US rider in each fresh profile."""
+        if not self.fresh_profile():
+            self.create_rider()
+        elif self._rider_files is None:
+            self.create_rider()
+            self.remember_profile("_rider_files")
+        else:
+            self.restore_profile(self._rider_files)
 
     def test_saved_games(self):
         self.use_default_rider()
@@ -960,6 +969,10 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertIn("separate=1 auto_tuck=0 rumble=1 manual=1 steering=3", live)
 
     def save_lesson(self):
+        fresh = self.fresh_profile()
+        if fresh and self._lesson_files is not None:
+            self.restore_profile(self._lesson_files)
+            return self.card.read_text()
         self.use_default_rider()
         # Start on the map, go to School, hold the accelerator through the
         # starting sequence, stop in the marked box, then save from the quick menu.
@@ -979,7 +992,10 @@ class GameTest(GameHarness, unittest.TestCase):
         # advanced the calendar for the test yet.
         self.assertIn("days = 1", after)
         self.assertIn("uslt10001 = 1 3 28066 28066 1", after)
-        self.assertEqual(len(list((self.data / "replays").glob("*.ttrp"))), 1)
+        replays = list((self.data / "replays").glob("*.ttrp"))
+        self.assertEqual(len(replays), 1)
+        if fresh:
+            self.remember_profile("_lesson_files", replays[0])
         return after
 
     def test_device_benchmark(self):
@@ -2716,37 +2732,50 @@ class RegionalGameTest(GameHarness, unittest.TestCase):
 
 
 class RiderFixtureTest(unittest.TestCase):
+    class Stub(GameTest):
+        _rider_files = None
+        _lesson_files = None
+        launches = 0
+        rides = 0
+        save_options = True
+
+        def create_rider(self):
+            type(self).launches += 1
+            self.card = self.data / "tt" / "riders" / "rider-1.ttr"
+            self.card.parent.mkdir(parents=True)
+            self.card.write_bytes(b"original")
+            self.card.with_name("active").write_text(self.card.name)
+            if self.save_options:
+                (self.data / "gt4r-options.txt").write_bytes(b"options")
+            (self.data / "config.ini").write_bytes(b"configured")
+            (self.data / "music_songs.txt").write_text(str(self.data))
+
+        def run_game(self, name, *args, **kwargs):
+            self.assertEqual(name, "lesson")
+            type(self).rides += 1
+            self.card.write_text("days = 1\nuslt10001 = 1 3 28066 28066 1\n")
+            (self.data / "replays").mkdir()
+            (self.data / "replays/first.ttrp").write_bytes(b"ride")
+
+    def setUp(self):
+        self.Stub.launches = 0
+        self.Stub.rides = 0
+        self.addCleanup(self.Stub.doClassCleanups)
+
+    def fresh(self):
+        test = self.Stub()
+        test.setUp()
+        self.addCleanup(test.doCleanups)
+        return test
+
     def test_default_rider_is_private_to_each_profile(self):
-        class Stub(GameTest):
-            _rider_files = None
-            launches = 0
-            save_options = True
-
-            def create_rider(self):
-                Stub.launches += 1
-                self.card = self.data / "tt" / "riders" / "rider-1.ttr"
-                self.card.parent.mkdir(parents=True)
-                self.card.write_bytes(b"original")
-                self.card.with_name("active").write_text(self.card.name)
-                if self.save_options:
-                    (self.data / "gt4r-options.txt").write_bytes(b"options")
-                (self.data / "config.ini").write_bytes(b"configured")
-                (self.data / "music_songs.txt").write_text(str(self.data))
-
-        def fresh():
-            test = Stub()
-            test.setUp()
-            self.addCleanup(test.doCleanups)
-            return test
-
-        self.addCleanup(Stub.doClassCleanups)
-        first = fresh()
+        first = self.fresh()
         first.use_default_rider()
         first.card.write_bytes(b"changed")
         first.card.with_name("active").unlink()
-        second = fresh()
+        second = self.fresh()
         second.use_default_rider()
-        self.assertEqual(Stub.launches, 1)
+        self.assertEqual(self.Stub.launches, 1)
         self.assertEqual(second.card.read_bytes(), b"original")
         self.assertEqual(second.card.with_name("active").read_text(), second.card.name)
         self.assertEqual((second.data / "config.ini").read_bytes(), b"configured")
@@ -2756,7 +2785,7 @@ class RiderFixtureTest(unittest.TestCase):
 
         for change in ("disc", "counter", "config", "files"):
             with self.subTest(change=change):
-                test = fresh()
+                test = self.fresh()
                 if change == "disc":
                     test.disc = object()
                 elif change == "counter":
@@ -2765,16 +2794,36 @@ class RiderFixtureTest(unittest.TestCase):
                     (test.data / "config.ini").write_text("[video]\n")
                 else:
                     (test.data / "saved").touch()
-                before = Stub.launches
+                before = self.Stub.launches
                 test.use_default_rider()
-                self.assertEqual(Stub.launches, before + 1)
+                self.assertEqual(self.Stub.launches, before + 1)
 
-        Stub.doClassCleanups()
-        self.assertIsNone(Stub._rider_files)
-        partial = fresh()
+        self.Stub.doClassCleanups()
+        self.assertIsNone(self.Stub._rider_files)
+        partial = self.fresh()
         partial.save_options = False
         partial.use_default_rider()
-        self.assertIsNone(Stub._rider_files)
+        self.assertIsNone(self.Stub._rider_files)
+
+    def test_lesson_replays_are_isolated_from_the_rider_and_other_tests(self):
+        first = self.fresh()
+        result = first.save_lesson()
+        (first.data / "replays/first.ttrp").unlink()
+        first.card.write_text("changed")
+        second = self.fresh()
+        self.assertEqual(second.save_lesson(), result)
+        self.assertEqual((second.data / "replays/first.ttrp").read_bytes(), b"ride")
+        self.assertEqual(self.Stub.rides, 1)
+        rider = self.fresh()
+        rider.use_default_rider()
+        self.assertEqual(rider.card.read_bytes(), b"original")
+        self.assertFalse((rider.data / "replays").exists())
+        custom = self.fresh()
+        (custom.data / "mods").mkdir()
+        custom.save_lesson()
+        self.assertEqual(self.Stub.rides, 2)
+        self.Stub.doClassCleanups()
+        self.assertIsNone(self.Stub._lesson_files)
 
 
 def smoke():
