@@ -12,6 +12,22 @@ use a single-configuration build with executables in `build/`.
 | [Multiplayer](ONLINE.md#testing) | A local ISO. The native test runs on loopback. UI tests start separate game processes. |
 | [Original program comparisons](#optional-research-inputs) | The specific disc, captures or recordings named in each test. |
 
+## Continuous integration
+
+The [build workflow](../.github/workflows/build.yml) checks pull requests and
+every push to `master`. Updating or closing a pull request cancels its previous
+run. Pull requests that change only Markdown files or files under `docs/`
+skip the platform builds.
+
+Linux, Windows and macOS build the app and test tools and run both
+[suites without a disc](#tests-without-a-disc). Android uploads a debug APK
+for arm64-v8a and adds x86_64 outside pull requests. The unsigned iOS check
+uses Ninja and also builds with Xcode outside pull requests.
+
+Use **Actions → build → Run workflow** to check all platforms or pick one.
+The macOS option includes iOS. For packages and signed builds, see
+[Releasing](RELEASING.md).
+
 ## Desktop smoke tests
 
 Replace the path with your own US disc image. This is the shortest build for
@@ -36,12 +52,7 @@ disc survey and comparison tools. Reduce the number after `-j` on a smaller mach
 
 ```sh
 ./tools/configure.sh
-cmake --build build --target ttsurvey ttunpack ttfit ttphysics ttsetup ttdiff tttrace ttground ttsession ttfallcheck ttfloat \
-  tt_rig_test tt_physics_test tt_ride_test tt_recovery_test tt_menu_test tt_tour_test tt_audio_test tt_movie_test tt_device_test tt_online_test \
-  tt_fall_test tt_rider_joints_test tt_rider_contacts_test tt_rider_constraints_test tt_rider_launch_test tt_rider_writeback_test \
-  tt_rider_walls_test tt_rider_velocity_test tt_rider_clip_test tt_rider_grips_test tt_rider_shift_test tt_rider_stride_test \
-  tt_rider_feet_test tt_rider_lean_test tt_rider_gaze_test tt_rider_knee_test tt_rider_gesture_test tt_rider_opening_test \
-  tt_rider_clearance_test -j 7
+cmake --build build --target tt_test_tools -j 7
 ```
 
 ## Tests without a disc

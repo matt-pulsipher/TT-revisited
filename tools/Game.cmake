@@ -340,3 +340,14 @@ endif()
 add_executable(tt_online_test "${tt_root}/tests/test_online.cpp" "${tt_root}/src/game/catalog.cpp"
     "${tt_root}/src/game/disc.cpp")
 target_link_libraries(tt_online_test PRIVATE tt_online)
+
+# The disc-free suite and the optional disc checks use the same desktop tools.
+add_custom_target(tt_test_tools DEPENDS
+    ttsurvey ttunpack ttfit ttphysics ttsetup ttdiff tttrace ttground ttsession ttfallcheck
+    ttfloat tt_rig_test tt_physics_test tt_ride_test tt_recovery_test tt_menu_test tt_tour_test
+    tt_audio_test tt_movie_test tt_device_test tt_online_test tt_fall_test tt_rider_joints_test
+    tt_rider_contacts_test tt_rider_constraints_test tt_rider_launch_test
+    tt_rider_writeback_test tt_rider_walls_test tt_rider_velocity_test tt_rider_clip_test
+    tt_rider_grips_test tt_rider_shift_test tt_rider_stride_test tt_rider_feet_test
+    tt_rider_lean_test tt_rider_gaze_test tt_rider_knee_test tt_rider_gesture_test
+    tt_rider_opening_test tt_rider_clearance_test)

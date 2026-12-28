@@ -1,0 +1,228 @@
+name: build
+
+# TT's manual packages and tagged releases stay in desktop.yml and mobile.yml.
+on:
+  push:
+    branches: [master]
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which checks to run (macOS includes iOS)
+        type: choice
+        options: [all, macos, linux, windows, android]
+        default: all
+
+# A merged PR's ref changes to master. Use the PR number so closing it
+# still cancels the old run, without affecting the new master checks.
+concurrency:
+  group: build-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_NOHASHDIR: 'true'
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 1G
+
+jobs:
+  changes:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - name: Skip builds for documentation-only pull requests
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          COUNT: ${{ github.event.pull_request.changed_files }}
+        run: |
+          code=true
+          # Check both sides of renames. Build if GitHub returns an incomplete list.
+          if [ -n "$PR" ] && files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --paginate --slurp); then
+            if jq -e --argjson count "$COUNT" '
+              add | length == $count and length > 0 and
+                all(.[] | .filename, (.previous_filename // empty); test("^docs/|[.]md$"))
+            ' <<< "$files" > /dev/null; then
+              code=false
+              echo "::notice::Only documentation changed"
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && inputs.platforms != 'android'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.platforms == 'windows' && '["windows-2022"]' || inputs.platforms == 'macos' && '["macos-15"]' || inputs.platforms == 'linux' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "windows-2022", "macos-15"]') }}
+    runs-on: ${{ matrix.os }}
+    env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: "false"
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Linux SDL build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libwayland-dev libdecor-0-dev libxkbcommon-dev libegl1-mesa-dev libdrm-dev libgbm-dev \
+            libudev-dev libdbus-1-dev zlib1g-dev
+      - &mac-tools
+        name: Ninja and ccache (macOS)
+        if: runner.os == 'macOS'
+        run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ninja ccache zstd
+      - name: ccache and MSVC environment (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./engine/gt4r/tools/ci/windows-ccache.ps1
+          ./engine/gt4r/tools/ci/msvc-env.ps1
+      - &restore
+        name: Restore compiler cache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/ccache
+          key: ccache-${{ github.job }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: ccache-${{ github.job }}-${{ runner.os }}-
+      - name: Configure
+        shell: bash
+        env: &launchers
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CMAKE_OBJC_COMPILER_LAUNCHER: ccache
+          CMAKE_OBJCXX_COMPILER_LAUNCHER: ccache
+        run: ./tools/configure.sh -G Ninja -DGT3R_FETCH_SDL=ON -DGT3R_SDL_SHARED=OFF -DTT_MOVIE_AC3=OFF
+      - name: Build TT, tools and tests
+        shell: bash
+        run: |
+          cmake --build build --parallel 4 --target ttr tt_test_tools
+          ccache -sv
+      - &save
+        name: Save compiler cache
+        if: github.ref == 'refs/heads/master' && steps.ccache.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+      - name: Tests without a disc
+        run: python -B -m unittest discover -s tests -v
+      - name: Offline release tests
+        run: python -B tools/release/test_tag_release.py
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'android')
+    runs-on: ubuntu-24.04
+    env:
+      GRADLE_USER_HOME: ${{ github.workspace }}/.cache/gradle
+    steps:
+      - *checkout
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 21
+      - name: Restore Gradle downloads
+        id: gradle
+        uses: actions/cache/restore@v4
+        with:
+          path: &gradle-path |
+            .cache/gradle/caches/modules-2
+            .cache/gradle/wrapper/dists
+          key: gradle-${{ hashFiles('android/build.gradle', 'android/app/build.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+      - name: Install ccache and Android dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ccache
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install \
+            'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
+          android/fetch-sdl.sh
+      - *restore
+      - name: Build debug APK
+        working-directory: android
+        env:
+          ABIS: ${{ github.event_name == 'pull_request' && 'arm64-v8a' || '' }}
+        run: |
+          ./gradlew --no-daemon :app:assembleDebug -PcompilerLauncher=ccache ${ABIS:+-Pabis=$ABIS}
+          ccache -sv
+      - *save
+      - name: Save Gradle downloads
+        if: github.ref == 'refs/heads/master' && steps.gradle.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: *gradle-path
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: ttr-android-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+
+  ios:
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'macos')
+    runs-on: macos-15
+    steps:
+      - *checkout
+      - *mac-tools
+      - *restore
+      - name: Build unsigned app with Ninja
+        env: *launchers
+        run: |
+          ./tools/configure.sh -G Ninja -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DGT3R_FETCH_SDL=ON -DTT_MOVIE_AC3=OFF
+          cmake --build build --parallel 4 --target ttr
+          ccache -sv
+      - *save
+      - name: Build unsigned app with Xcode
+        if: github.event_name != 'pull_request'
+        run: |
+          ./tools/configure.sh -B build-xcode -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DGT3R_FETCH_SDL=ON -DTT_MOVIE_AC3=OFF
+          cmake --build build-xcode --config Release --target ttr -- -quiet
+
+  # Keep the Windows packaging cache warm between releases.
+  angle-cache:
+    if: github.event_name == 'push' && !github.event.repository.private
+    runs-on: windows-2022
+    steps:
+      - *checkout
+      - uses: actions/cache@v4
+        id: angle
+        with:
+          path: build/angle
+          key: angle-${{ hashFiles('engine/gt4r/packaging/angle.ps1', 'engine/gt4r/packaging/vcpkg-triplets/*') }}
+      - name: Build ANGLE
+        if: steps.angle.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          Copy-Item -Recurse engine/gt4r/packaging build/packaging
+          Set-Location build
+          ./packaging/angle.ps1
