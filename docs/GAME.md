@@ -117,8 +117,19 @@ Install a Lua overlay ZIP in **Settings → Mods**, open the mod's page, enable 
 allow **Run Lua overlay**. Only allow scripts from authors you trust. Installing the ZIP
 alone leaves the script off. If the script changes, allow it again. Each mod's page shows its
 own controls and errors. Online rides follow the host's [HUD overlay rule](ONLINE.md#set-up-the-race).
-Split screen, demonstrations and replays skip overlays. The [shared overlay guide](https://github.com/matt-pulsipher/GT3-revisited/blob/24d5a152e93a36ead4cf7f1090e834395cf1c9c2/docs/OVERLAYS.md)
-covers the API, including bike dimensions, relative positions and the front brake.
+API 1 HUDs run during live riding. API 2 adds single-view replays, standings, gaps, wear when
+enabled, fitted tire types and race events. Split screen skips overlays. *TV Timing* follows the
+selected rider. *Race Director* can switch offline replay shots until you take over. *Race Report*
+can write offline results. See the [shared overlay guide](https://github.com/matt-pulsipher/GT3-revisited/blob/00d263076952feb299322549b17f49acd47c4c48/docs/OVERLAYS.md).
+
+### Offline events
+
+Install and enable a TT event mod in **Settings → Mods**. Open **Event creator**, choose the event
+and select **Ride**. The Event row only appears when compatible presets are installed. Choose
+**Custom** to return to the ordinary editor. *Tsukuba Sprint* demonstrates a fixed grid and
+per-rider settings. The [event guide](https://github.com/matt-pulsipher/GT3-revisited/blob/00d263076952feb299322549b17f49acd47c4c48/docs/EVENT_RULES.md) covers
+time penalties, ballast and computer rider settings, including adjustments by corner.
+TT has no service stops, rider changes or refueling. Presets leave online rides and the career alone.
 
 ### Controls
 

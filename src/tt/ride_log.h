@@ -2,6 +2,7 @@
 
 #include "tt/tuning.h"
 #include "tt/race_timing.h"
+#include "game/data/event_rules.h"
 #include "gt4r/base/program_random.h"
 #include "gt4r/race/replay_file.h"
 #include <string_view>
@@ -16,6 +17,7 @@ enum class Mode { Single, Duel, TimeTrial, Battle, Practice, License, Challenge,
 // Only the part of a ride that determines the starting field and its
 // simulation. No callback or open project belongs to a stored replay.
 struct RidePlan {
+    gt3r::rules::Options behavior; // optional offline Event creator preset
     Mode mode=Mode::Single;
     std::string track="tt_tsukuba", model="ttsu0020";
     int paint=0, laps=2, opponents=3;

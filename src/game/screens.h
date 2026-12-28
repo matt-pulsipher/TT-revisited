@@ -13,6 +13,7 @@ Library library(App& app, const std::string& language = {});
 void rescan_courses(App& app);
 void restore_selection(App&,const Catalog&,Ride&);
 void online_settings(App&, PageRows&);
+void preset_info(App&, PageRows&, const gt3r::ModInfo&);
 bool trace_ui();
 ScreenPtr setup(App& app, Ride offer, bool custom = false);
 ScreenPtr quick_ride(App& app, const Bike& bike, int paint);

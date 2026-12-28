@@ -1,5 +1,6 @@
 #pragma once
 #include "tt/bike_session.h"
+#include "game/data/event_rules.h"
 #include "tt/events.h"
 #include "gt4r/race/gadgets.h"
 #include "tt/course_objects.h"
@@ -28,6 +29,7 @@ static_assert(kMaxField == motion::Pairs::kCars && kMaxField == 6);
 constexpr int start_hold_ticks(int countdown) {return countdown>0?countdown-1:0;}
 
 struct Rules {
+    gt3r::rules::Options behavior;
     int laps=2, players=1;
     int section=-1;
     int handicap=0; // distance for split battles, independent of tire grip
@@ -87,7 +89,7 @@ struct Rules {
     bool rejoin_exclusion() const {return !(trial && !practice) && (!disqualify || challenge);}
     bool exercise() const {return stop_box || slalom || circle;}
     static Rules from_event(const tour::Event& event,unsigned pattern=0);
-    gt4r::sim::Spec race_spec(gt4r::sim::Spec bike) const;
+    gt4r::sim::Spec race_spec(gt4r::sim::Spec bike,size_t rider=0) const;
     bool training(const std::string& course);
 private:
     void set_wear(ByteSpan row);
@@ -105,6 +107,7 @@ struct SignalBoard {
 };
 
 struct Entry {
+    gt3r::rules::Steward steward;
     int laps=0, place=0, falls=0, resets=0;
     u32 best=0, last=0, stamp=0, time=0, split=0, split_at=0, previous_best=0;
     unsigned sector=0;

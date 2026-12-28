@@ -372,6 +372,7 @@ class Race final:public TrackScreen {
     }
     std::vector<const Bike*> list;
     std::array<gt4r::sim::Equipment,tt::race::kMaxField> equipment;
+    std::vector<std::array<const char*,2>> overlay_tires;
     std::vector<int> paint;
     Instruments hud;
     std::unique_ptr<Results> results;
@@ -486,6 +487,15 @@ class Race final:public TrackScreen {
         r.focus=(shots()?shots()->target():seat(0))+1;
         r.can_direct=!r.online && shots() && shots()->can_direct() && !cameras.records.empty() && host.overlays.director();
         if(r.can_direct)r.cameras=int(cameras.records.size());
+        // A bike keeps its fitted tires throughout a ride. Read the two part rows
+        // once per entry, and only while a timing overlay is active.
+        if(overlay_tires.size()!=list.size()) {
+            overlay_tires.assign(list.size(),{"",""});
+            for(size_t i=0;i<list.size();++i) {
+                try { overlay_tires[i]=tour::fitted_tires(*host.db(),equipment[i]); }
+                catch(const FormatError&) { /* No tire labels for incomplete mod bikes. */ }
+            }
+        }
         r.standings.reserve(race->entries.size());
         for(size_t i=0;i<race->entries.size() && i<list.size();++i) {
             if(network && network->session.result(int(i)).out)continue;
@@ -497,7 +507,16 @@ class Race final:public TrackScreen {
             e.player=int(i)==seat(0);
             e.label=list[i]->label;
             e.name=list[i]->short_name;
+            e.front=overlay_tires[i][0];
+            e.rear=overlay_tires[i][1];
             e.category=list[i]->racing?"Racing":"Road";
+            if(const auto* book=race->rules.behavior.get()) {
+                const auto& entry=book->cars[i];
+                e.driver=entry.driver;
+                if(!entry.category.empty())e.category=entry.category;
+                e.ballast=entry.ballast_kg;
+                e.penalty=rider.steward.seconds(*book,int(i));
+            }
             e.speed=s.get(0x5e0);
             e.laps=rider.laps;
             e.distance=rider.progress;
@@ -512,9 +531,14 @@ class Race final:public TrackScreen {
             if(rider.last)e.last_lap=rider.last*.001;
             if(rider.best)e.best_lap=rider.best*.001;
             if(s.get(0x624)>0)e.contact=s.bytes[0x628]==2?2:1;
-            e.off_track=s.bytes[0x648]==2;
+            for(const auto& hit:race->field.hits)
+                if(hit.car==int(i) && hit.other>=0 && size_t(hit.other)<list.size()) {
+                    e.contact=2;
+                    e.other=hit.other+1;
+                    break;
+                }
             e.pit=s.bytes[0x649]==2;
-            e.stops=-1;
+            e.off_track=!e.pit && s.bytes[0x648]==2;
             if(motion::tire_display(s.read(),race->rules.show_wear()))
                 for(unsigned w=0;w<2;++w)
                     e.tires[w]=1.f-std::clamp(float(motion::tire_level(s.read(),w))/127.f,0.f,1.f);
@@ -525,6 +549,7 @@ class Race final:public TrackScreen {
 
     void restart() {
         host.overlays.begin_race(host.data_dir());
+        overlay_tires.clear();
         quiet();
         replay_quit=false;
         hud.resume();
@@ -647,7 +672,7 @@ class Race final:public TrackScreen {
         auto& gpu=*app.gpu();
         auto& vfs=*app.vfs();
         auto rules=offer.rules(db->events);
-        if(offer.online)offer.online->prepare(rules);
+        if(offer.online)rules.behavior.reset(),offer.online->prepare(rules);
         const auto base="crs/"+offer.track;
         riders.clear();
         list.clear();
@@ -665,7 +690,7 @@ class Race final:public TrackScreen {
             auto& eq=equipment.at(list.size());
             eq=offer.online?offer.online->seats.at(list.size()).bike.equipment:
                 offer.equipment(*app.db(),db->events,info.label,list.size(),offer.demo);
-            b.equip(race->rules.race_spec(bike_spec(*app.db(),eq)),car);
+            b.equip(race->rules.race_spec(bike_spec(*app.db(),eq),list.size()),car);
             if(int(list.size())>=rules.players)b.start.manual=manual;
             Outfit gear=offer.gear;
             if(!list.empty()) {
@@ -1667,7 +1692,7 @@ public:
         draw(ui,0,rect,!offer.school_preview);
     }
     void prepare_run(const Ride& next) override {
-        if(offer.school_preview) {
+        if(offer.school_preview || next.behavior!=offer.behavior) {
             // 1143D8 restarts the guide in the foreground. A scored
             // start instead needs the player's own suit, form, controls
             // and dimensions. Keep the course and rebuild its entry.
@@ -1683,7 +1708,7 @@ public:
             const auto& bike=*list[i];
             auto& eq=equipment[i];
             eq=next.equipment(*host.db(),db->events,bike.label,i,next.demo);
-            race->field.bikes[i].equip(race->rules.race_spec(bike_spec(*host.db(),eq)),required(*host.vfs(),"car/open/"+bike.model));
+            race->field.bikes[i].equip(race->rules.race_spec(bike_spec(*host.db(),eq),i),required(*host.vfs(),"car/open/"+bike.model));
         }
         offer=next;
         refresh_controls(true);

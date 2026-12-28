@@ -172,6 +172,10 @@ tt::race::Rules RidePlan::rules(const tour::Events& events)const {
         }
         if(arcade_penalty>=0)r.arcade(arcade_penalty,tire_damage);
     }
+    if(mode==Mode::Single && event.empty() && !photo) {
+        r.behavior=behavior;
+        r.places=places;
+    }
     return r;
 }
 
@@ -351,7 +355,11 @@ RideLog::File RideLog::file(const tour::Events& events,bool ghost)const {
     if(p.solo_recording)d.set("run","field","solo");
     if(p.school_ghost_slot)d.set("run","field","school-ghost");
     if(p.class_grip)d.set("run","grip","class");
-    if(p.event_setup)d.set("run","equipment","entered");
+    if(p.behavior) {
+        // Earlier readers must reject the ride rather than simulate its inputs with stock rules.
+        d.set("run","equipment","event-v1");
+        p.behavior->write(d,"preset.");
+    } else if(p.event_setup)d.set("run","equipment","entered");
     if(p.from_garage() && p.garage_condition)d.set("run","condition","garage");
     if(!p.qualifying_pool.empty())d.set("run","qualifying_pool",p.qualifying_pool);
     if(p.strict_judgment)d.set("run","judgment","strict");
@@ -443,8 +451,15 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
     p.line_start=get("placement")=="tt";
     check(get("grip").empty() || get("grip")=="class");
     p.class_grip=get("grip")=="class";
-    check(get("equipment").empty() || get("equipment")=="entered");
-    p.event_setup=get("equipment")=="entered";
+    if(get("equipment")=="event-v1") {
+        std::string why;
+        p.behavior=gt3r::rules::read(d,"preset.",why);
+        check(why.empty());
+        if(!p.behavior)p.behavior=std::make_shared<const gt3r::rules::Book>();
+        check(!p.behavior->stops && !p.behavior->refuel_dl_s);
+        for(const auto& entry:p.behavior->cars)check(!entry.change_at);
+    } else check(get("equipment").empty() || get("equipment")=="entered");
+    p.event_setup=get("equipment")=="entered" || bool(p.behavior);
     p.qualifying_pool=get("qualifying_pool");
     check(get("judgment").empty() || get("judgment")=="strict");
     p.strict_judgment=get("judgment")=="strict";
@@ -473,6 +488,7 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
     check(mode>=0 && mode<=int(Mode::Free) && p.level>=0 && p.level<=4 && p.penalty>=0 && p.penalty<=3600);
     check(n>0 && n<=kLimit && log.first<=log.last && log.last<=n);
     p.mode=Mode(mode);
+    check(!p.behavior || (p.mode==Mode::Single && !p.photo && f.race.empty() && !p.championship));
     const auto field=get("field");
     check(field.empty() || (f.cars.size()==1 && !p.photo &&
           ((field=="solo" && (p.mode==Mode::Free || p.mode==Mode::TimeTrial)) ||
@@ -512,7 +528,7 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
     p.tune=setup(get("tune"));
     p.opponents=int(f.cars.size())-1;
     if(const string grid=get("grid");!grid.empty()) {
-        check(p.mode==Mode::Championship && p.championship && grid.size()==f.cars.size());
+        check(((p.mode==Mode::Championship && p.championship) || p.behavior) && grid.size()==f.cars.size());
         for(char c:grid) {
             const int k=c-'0';
             check(k>=0 && k<int(grid.size()) && std::find(p.places.begin(),p.places.end(),k)==p.places.end());

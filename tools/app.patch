@@ -1246,7 +1246,7 @@
          });
          if (!app.vfs() || app.vfs()->mods().empty()) return;
          rows_.heading("Mods higher in the list take priority");
-@@ -1277,9 +1234,10 @@
+@@ -1277,9 +1235,8 @@
          mod_makers(app, *m);
          mod_cars(app, *m);
          mod_events(app, *m);
@@ -1255,29 +1255,53 @@
 -    // messages (all of them in the log).
 +        if (!m->liveries.empty()) rows_.info("Custom liveries", "Unsupported");
 +    }
-+    // A mod's events (formats/db/mod_events.h): each one's title and hall, or why it is not in the game, and what of its file
-+    // this game does otherwise or leaves out.
      void mod_shader_errors(App& app, const gt3r::ModInfo& m) {
          gt3r::render::ModShaders* shaders = app.gpu() ? app.gpu()->mod_shaders() : nullptr;
          if (!shaders || !m.active()) return;
-@@ -1289,8 +1247,6 @@
+@@ -1289,42 +1246,8 @@
              rows_.info((slash == std::string::npos ? e.path : e.path.substr(slash + 1)) + " is not drawn", e.message.substr(0, e.message.find('\n')));
          }
      }
 -    // A mod's events (formats/db/mod_events.h): each one's title and hall, or why it is not in the game, and what of its file
 -    // this game does otherwise or leaves out.
      void mod_events(App& app, const gt3r::ModInfo& m) {
-         if (m.events.empty()) return;
-         rows_.heading("Events");
-@@ -1300,7 +1256,7 @@
-             return;
-         }
-         if (sdb->prologue()) {
+-        if (m.events.empty()) return;
+-        rows_.heading("Events");
+-        db::SpecDb* sdb = m.active() ? app.db() : nullptr;
+-        if (!sdb) {
+-            rows_.info(count_text(m.events.size(), "event", "events"), m.active() ? "Vehicle database unavailable" : "Inactive");
+-            return;
+-        }
+-        if (sdb->prologue()) {
 -            rows_.info(count_text(m.events.size(), "event", "events"), "Prologue does not support custom events");
-+            rows_.info(count_text(m.events.size(), "event", "events"), "This disc does not support custom events");
-             return;
-         }
-         const db::ModEvents& events = sdb->mod_events();
+-            return;
+-        }
+-        const db::ModEvents& events = sdb->mod_events();
+-        // A dealer's maker as the disc names it ("Ford"), for a one-make event's line.
+-        std::map<std::string, std::string> makers;
+-        try {
+-            for (const auto& car : CarCatalog::of(app)->cars())
+-                if (!car.maker_key.empty() && !car.maker.empty()) makers.emplace(car.maker_key, car.maker);
+-        } catch (const std::exception&) {
+-        }
+-        for (const db::ModEventStatus& e : events.statuses()) {
+-            if (e.mod != m.id) continue;
+-            const db::ModEventSeries* s = e.loaded() ? events.series_of(e.series + "_0000") : nullptr;
+-            std::string name = s ? s->title : e.file.substr(e.file.find_last_of("/\\") + 1);
+-            std::string where = e.error;
+-            if (s) {
+-                const auto maker = makers.find(db::mod_event_dealer(s->league));
+-                where = db::mod_event_destination(s->league, maker != makers.end() ? maker->second : std::string()) + ", " +
+-                        count_text(s->races.size(), "race", "races");
+-            }
+-            rows_.info(name, e.loaded() && !e.warnings.empty() ? where + "; " + e.warnings.front() : where);
+-            if (e.loaded())
+-                for (size_t i = 1; i < e.warnings.size() && i < 6; ++i) rows_.info("", e.warnings[i]);
+-        }
++        tt::game::preset_info(app, rows_, m);
+     }
+     // A mod's makers (formats/db/mod_makers.h): each one's name, or why it is not in the game.
+     void mod_makers(App& app, const gt3r::ModInfo& m) {
 @@ -1336,7 +1292,7 @@
              return;
          }

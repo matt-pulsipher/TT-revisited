@@ -10,6 +10,7 @@
 #include "gt4r/race/race_flow.h"
 #include "tt/race_session.h"
 #include "tt/race_result.h"
+#include "tt/tuning.h"
 #include "tt/race_judge.h"
 #include "tt/race_grid.h"
 #include "tt/bike_cues.h"
@@ -838,7 +839,7 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
     });
     for(auto [mode,held]:{std::pair{Mode::License,false},std::pair{Mode::License,true},
                           std::pair{Mode::Battle,false},std::pair{Mode::Battle,true},std::pair{Mode::Single,false},
-                          std::pair{Mode::TimeTrial,false},std::pair{Mode::Championship,false}}) {
+                          std::pair{Mode::Single,true},std::pair{Mode::TimeTrial,false},std::pair{Mode::Championship,false}}) {
         RideLog log;
         auto& plan=log.plan;
         plan.mode=mode;
@@ -873,6 +874,18 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
             plan.arcade={2,4,3,10,-5,0};
         }else if(mode==Mode::Single) {
             plan.grid={"ttya0030","ttho0035","ttka0017"};
+            if(held) {
+                // An explicitly chosen rider preset, including a standing grid in
+                // which entry order, player position and start order all differ.
+                plan.standing=true;
+                plan.places={2,0,1,3};
+                string why;
+                plan.behavior=gt3r::rules::read(gt3r::IniDocument::parse(
+                    "[rules]\ncontact_s=2\noff_track_s=3\n[car2]\ndriver=Morgan\nballast_kg=10\npenalty_s=5\n"
+                    "[corner1]\ncar=2\nfrom_m=80\nto_m=420\nspeed_pct=95\nbrake_pct=105\n"
+                    "edge_cm=25\nkerb_pct=60\ncare_pct=120\n"),"",why);
+                check(why.empty() && plan.behavior,"TT sprint rules: "+why);
+            }
             plan.arcade_penalty=1;
             plan.tire_damage=2;
         }
@@ -885,7 +898,17 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
             auto it=std::find_if(bikes.begin(),bikes.end(),[&](auto& b){return b.model==model;});
             check(it!=bikes.end(),model);
             const auto eq=plan.equipment(db,events,it->label,race.field.bikes.size());
-            race.field.bikes.emplace_back().equip(bike_spec(db,eq),require(volume,"car/open/"+model));
+            const auto tires=tour::fitted_tires(db,eq);
+            check(*tires[0] && *tires[1],"TT replay tire names");
+            const auto base=bike_spec(db,eq);
+            const auto spec=race.rules.race_spec(base,race.field.bikes.size());
+            if(plan.behavior && race.field.bikes.size()==1) {
+                check(int(spec.b(5))==int(base.b(5))+10,"TT event ballast");
+                auto online=race.rules;
+                online.online=true;
+                check(online.race_spec(base,1).b(5)==base.b(5),"TT preset leaked into an online ride");
+            }
+            race.field.bikes.emplace_back().equip(spec,require(volume,"car/open/"+model));
         };
         slot(plan.model);
         if(plan.split())slot(plan.second);
@@ -922,7 +945,7 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
         race.begin();
         const bool europe=events.release.zone=="EU";
         if(test && !held)cone_rewind(race,europe);
-        if(mode==Mode::Single)grid_state(race,europe);
+        if(mode==Mode::Single && !plan.behavior)grid_state(race,europe);
         if(plan.split()) {
             const auto& a=race.field.bikes[0].state;
             const auto& b=race.field.bikes[1].state;
@@ -1032,7 +1055,7 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
                 const auto& bike=i==0?plan.model:plan.split()?plan.second:plan.grid.at(i-1);
                 auto label=std::find_if(bikes.begin(),bikes.end(),[&](auto& b){return b.model==bike;})->label;
                 const auto spec=tour::prepared(db,label,{},loaded.plan.arcade,i==0);
-                const auto p=bike_parameters(spec,require(volume,"car/open/"+bike));
+                const auto p=bike_parameters(loaded.plan.rules(events).race_spec(spec,i),require(volume,"car/open/"+bike));
                 const auto& actual=race.field.bikes[i].params;
                 check(p.h(0x1094)==actual.h(0x1094) && p.f(0x48)==actual.f(0x48),"Replay changed weight");
             }
@@ -1080,6 +1103,15 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
             check(old.rules(events).limits.seconds==0,"Legacy replay limits");
         }
         check(loaded.plan.standing==plan.standing && loaded.plan.places==plan.places,"Replay grid");
+        check(bool(loaded.plan.behavior)==bool(plan.behavior),"Unexpected TT preset");
+        if(plan.behavior) {
+            const auto saved=loaded.plan.rules(events);
+            check(saved.behavior && saved.behavior->driver(1,0)=="Morgan" &&
+                  saved.behavior->profile(1,120,0)==gt3r::rules::Driving{95,105,25,60,120} &&
+                  saved.behavior->profile(0,120,0)==gt3r::rules::Driving{} &&
+                  saved.behavior->cars[1].penalty_s==5,"Recorded TT event settings");
+            race.rules.behavior=saved.behavior;
+        }
         check(loaded.plan.plates==plan.plates,"Motorcycle numbers");
         check(loaded.plan.event_rules==plan.event_rules && loaded.plan.handicap==plan.handicap &&
               loaded.plan.tire_damage==plan.tire_damage && loaded.plan.boost==plan.boost,"Recorded race settings");
@@ -1207,6 +1239,26 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
         broken=data;
         broken.course="../invalid";
         invalid(broken);
+        if(plan.behavior) {
+            gt4r::race::ResultBoard board;
+            board.begin(4,0,{"lap","laps","riding"});
+            for(int i=0;i<4;++i)race.rank.order[i]=i;
+            auto& a=race.entries[0];
+            auto& b=race.entries[1];
+            a.finished=true;
+            a.laps=2;
+            a.time=65000;
+            tt::race::update_results(board,race);
+            check(board.rows()[0].car==0 && board.rows()[0].fixed,"First finisher");
+            b.finished=true;
+            b.laps=2;
+            b.time=62000;
+            std::swap(race.rank.order[0],race.rank.order[1]);
+            tt::race::update_results(board,race);
+            check(board.rows()[0].car==1 && board.rows()[0].time==gt4r::race::result_time(62000,false) &&
+                  board.rows()[1].car==0 && board.rows()[1].time==gt4r::race::result_time(3000,true) &&
+                  board.rows()[2].time=="riding" && board.player_row()==1,"Updated TT classification and gaps");
+        }
         std::cout<<plan.mode_name()<<" "<<race.field.steps<<" steps, "<<packed.size()<<" bytes, "
                  <<race.result_time()<<" ms, playback and rewind exact\n";
     }
