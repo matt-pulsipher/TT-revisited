@@ -1,5 +1,5 @@
 // A headless fit check on TT.VOL. No program image, renderer or reference run required.
-#include "assets.h"
+#include "tt/assets.h"
 #include "tt/bike_rig.h"
 #include "tt/rider_skin.h"
 

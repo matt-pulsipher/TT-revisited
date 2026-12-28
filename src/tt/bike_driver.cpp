@@ -156,19 +156,6 @@ BankRequest aim_bank(const Input& b,F yaw) {
     return {limit(-stick,-one,one),ratio,stick};
 }
 
-// 2EEFB8. Gear zero has its own mass-based reverse speed controller.
-F hold_speed(const Input& b,F speed) {
-    const auto s=b.state,p=b.params;
-    const F sum=s(0x508)+s(0x50c);
-    if (sum<=zero) return one;
-    const unsigned gear=s.byte(0x540);
-    const F error=(gear?s(0x55c):-s(0x55c))-(speed+F::raw(0x3e0e38e3));
-    const F ratio=p(0x2a8+gear*4);
-    const F target=gear?(s(0x5d8)+s(0x50c)*ratio)/(sum*ratio)-error/k5
-                         :s(0x5d8)/(-p(0x48)*F::raw(0x401ccccc))-error/k10;
-    return limit(target,zero,one);
-}
-
 // 3146C8 is shared by the initial speed setter and the shift cue.
 int gear_for_speed(const Input& b,F wanted) {
     const auto s=b.state,h=b.hit,p=b.params;
@@ -354,7 +341,7 @@ void Driver::shift(const ai::LinePoint& q) {
 // The end sentinel survives until the station wraps.
 F Driver::plan() {
     status=0;
-    if (line==4 || points.empty()) return one;
+    if (line==4) return one;
     const int n=int(points.size());
     const F station=s(0x4c4);
     if (!next && station>lap*half) next=n,out.advanced=true;
@@ -584,10 +571,8 @@ void Driver::pedals(int drive,bool slow,F error,F scale) {
         } else if (!phase) {
             gas=one;
             ticks=0;
-            if (!points.empty()) {
-                const auto& before=points.at(next?next-1:points.size()-1);
-                if (!before.kind && before.brake_adjust>0) out.driver[0x42]=u8(before.brake_adjust);
-            }
+            const auto& before=points.at(next?next-1:points.size()-1);
+            if (!before.kind && before.brake_adjust>0) out.driver[0x42]=u8(before.brake_adjust);
         } else if (phase==3 || phase==4) {
             control_speed(cap,phase==3?F(-2):-one);
             ticks=phase==3?0:ticks+1;

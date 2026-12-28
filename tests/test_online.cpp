@@ -20,6 +20,18 @@ void check(bool ok, const std::string& why) {
     if (!ok) throw std::runtime_error(why);
 }
 
+// Pump until ready() holds, failing with why after timeout_ms.
+auto waiter(auto pump, int timeout_ms) {
+    return [pump, timeout_ms](auto ready, const char* why) {
+        const auto end = net::now_ms() + timeout_ms;
+        while (!ready()) {
+            pump();
+            check(net::now_ms() < end, why);
+            std::this_thread::sleep_for(1ms);
+        }
+    };
+}
+
 struct Peer {
     net::Session session;
     Lobby lobby;
@@ -139,14 +151,7 @@ void run(gt4r::Disc& image, gt4r::db::SpecDb& db, const tt::game::Catalog& catal
         if (!guest.error.empty()) throw std::runtime_error("guest: " + guest.error);
         if (!host.error.empty()) throw std::runtime_error("host: " + host.error);
     };
-    auto wait = [&](auto ready, const char* why) {
-        const auto end = net::now_ms() + 6000;
-        while (!ready()) {
-            pump();
-            check(net::now_ms() < end, why);
-            std::this_thread::sleep_for(1ms);
-        }
-    };
+    auto wait = waiter(pump, 6000);
     BikeChoice a, b;
     b.model = "ttya0030";
     b.control = 2;
@@ -352,14 +357,7 @@ void full_room(gt4r::Disc& image, gt4r::db::SpecDb& db, const tt::game::Catalog&
             if (host.session.active() && peer->race && !peer->race->message().empty()) throw std::runtime_error(peer->race->message());
         }
     };
-    auto wait = [&](auto ready, const char* what) {
-        const auto end = net::now_ms() + 8000;
-        while (!ready()) {
-            pump();
-            check(net::now_ms() < end, what);
-            std::this_thread::sleep_for(1ms);
-        }
-    };
+    auto wait = waiter(pump, 8000);
     BikeChoice bike;
     check(host.session.host(0, "Host", bike.model, 0), "open full room");
     host.lobby.select(bike);

@@ -218,7 +218,6 @@ void RaceProjects::return_to_parent(bool retire) {
     playing=false;
     track.reset();
     quick_page.clear();
-    done_with_race();
     g.during_quick_menu=false;
     g.last_sequence=request.sequence;
     g.next_sequence.clear();
@@ -232,7 +231,6 @@ void RaceProjects::command() {
     auto& w=menu::quick_work(g);
     if(playing) {
         replay_flags();
-        completed();
         refresh_best();
         if(quick_page.empty())return return_to_parent();
         playing=false;

@@ -34,11 +34,10 @@ void RiderPose::observe(const posture::Skeleton& previous) {
     const auto axis=z_axis(skull.q);
     const auto d=without(skull.pos-previous[kPelvis].pos,axis);
     neck_angle=dot(d,d)>F::raw(0x3a83126e)?signed_angle_about(axis_y(),normalized(d),axis):F{};
-    const auto direction=[](const Bone& b){return rotate(b.q,b.vec)*b.inv;};
     for(unsigned i=0;i<2;++i) {
         history.knees[i]=previous[i?kRShank:kLShank].pos;
-        const auto thigh=direction(previous[i?kRThigh:kLThigh]);
-        const auto shank=direction(previous[i?kRShank:kLShank]);
+        const auto thigh=bone_direction(previous[i?kRThigh:kLThigh]);
+        const auto shank=bone_direction(previous[i?kRShank:kLShank]);
         const auto angle=posture::asin(dot(thigh,shank));
         history.knee_angle[i]=F::raw(0x40490fda)-(F::raw(0x3fc90fda)-angle);
     }
@@ -52,9 +51,6 @@ void RiderPose::update(const motion::Machine& bike,const BikeRig& rig,const moti
                        posture::V3 driver_shift) {
     const auto* road=field?&field->ground:nullptr;
     const auto b=bike.input();
-    const auto triple=[&](unsigned i,posture::V3 v) {
-        pose.values[i/4]=v.x;pose.values[i/4+1]=v.y;pose.values[i/4+2]=v.z;
-    };
     // 3B2624..3B27B8. Only the driver stands. Two seats inhibit tucking.
     const bool low=b.flag(1)&&!passenger,down=b.flag(2)&&!low&&!tandem;
     if(history.torso.mode!=3)history.torso.mode=low?1:0;
@@ -78,8 +74,8 @@ void RiderPose::update(const motion::Machine& bike,const BikeRig& rig,const moti
     input.tuck_requested=down;
     input.steep_previous_pitch=movement.previous_angles.x<F::raw(0xbf490fda);
     const auto shift=fall::seat_shift(history.shift,input);
-    triple(0x14,movement.origin);
-    triple(0x20,a);
+    pose.put(0x14,movement.origin);
+    pose.put(0x20,a);
 
     // 3B5D74..3B6550. The support flags use frame+10C, but the
     // distance in 3D14B8 uses the unmodified B+6E4.
@@ -210,7 +206,7 @@ void RiderPose::update(const motion::Machine& bike,const BikeRig& rig,const moti
         if(low && F::raw(0x4046d3f0)<history.knee_angle[i])
             target.y=target.y-F::raw(0x3e199999);
         rate.track(pose,0x50+12*i,history.boots[i],target,placed);
-        triple(0x68+12*i,bars.axis[i]);
+        pose.put(0x68+12*i,bars.axis[i]);
         pose.values[0xf0/4+i]=F(.5f);
     }
     const auto open=fall::knee_spread(history.knee_spread,knees);
@@ -221,7 +217,7 @@ void RiderPose::update(const motion::Machine& bike,const BikeRig& rig,const moti
         // record at sp+150 is selected by seat index XOR 1.
         const auto& s=rig.seats[1];
         for(unsigned i=0;i<2;++i)
-            triple(0x38+12*i,{(F(s.x)+driver_shift.x)+F::raw(i?0x3d4ccccc:0xbd4ccccc),
+            pose.put(0x38+12*i,{(F(s.x)+driver_shift.x)+F::raw(i?0x3d4ccccc:0xbd4ccccc),
                 (F(s.y)+driver_shift.y)+F(.25f),(F(s.z)-driver_shift.z)-F::raw(0x3e199999)});
     }
     // 3B8850..3B8B70, 3B9318..3B9484. The gear lever changes
@@ -306,9 +302,9 @@ void RiderPose::update(const motion::Machine& bike,const BikeRig& rig,const moti
     history.gaze.gesture=action.state.gesture;
     history.gaze=fall::rider_gaze(history.gaze,gaze).state;
     history.gesture.gesture=history.gaze.gesture;
-    triple(0xc0,history.gaze.point);
-    triple(0xcc,shift.seat);
-    triple(0xd8,{shift.chest_x,shift.chest_y,shift.chest_z});
+    pose.put(0xc0,history.gaze.point);
+    pose.put(0xcc,shift.seat);
+    pose.put(0xd8,{shift.chest_x,shift.chest_y,shift.chest_z});
     if(!passenger)controls.finish(pose,b,levers,raised);
     else {
         // 3BAFD8..3BB080 sets these after the leg springs have advanced.

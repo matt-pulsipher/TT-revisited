@@ -46,7 +46,7 @@ private:
     Aim tilt,pan;
     Spring track_x{50,-20,1.5f,100,100},track_y{50,-20,1.5f,100,100};
     Spring across{70,-20,2,150,150},up{70,-20,2,150,150};
-    Spring bank{300,-40,0,150,150},field{100,-20,0,150,100},pull{50,-20,2,25,25};
+    Spring bank{300,-40,0,150,150},field{100,-20,0,150,100};
 };
 } // namespace tt::view
 

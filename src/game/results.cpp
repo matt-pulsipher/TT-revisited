@@ -149,7 +149,6 @@ std::string Results::step(double dt) {
 
 void Results::load_trophy() {
     const int kind=page::LicenseTrophy::kind_for(test.grade);
-    if(kind<=0)return;
     auto data=required(*host.vfs(),challenge?"race/trophy_ttc.mdl":"race/trophy_tt.mdl");
     gt3r::gtm1::Options o;
     o.program_alpha_test=true;
@@ -174,7 +173,6 @@ void Results::models(Ui& ui,std::span<const RaceHud::MovieExternal> ext,
         options.composite_alpha=std::clamp(box.opacity,0.f,1.f);
         if(box.name=="TropyPanel" && is_test() && test.grade<3) {
             if(!trophy)load_trophy();
-            if(!trophy)continue;
             ItemLights light{};
             light.count=1;
             for(int j=0;j<3;++j)light.ambient[j]=.3f,light.diffuse[0][j]=light.specular[0][j]=.5f;

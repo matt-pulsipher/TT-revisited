@@ -44,8 +44,6 @@ protected:
     bool theater_only=false;
     explicit RaceProjects(App&);
     Ride build_ride(const menu::RaceRequest&);
-    virtual void completed(){}
-    virtual void done_with_race(){}
     bool exit(const std::string& name)override;
     bool between_projects()override;
     void changed()override;

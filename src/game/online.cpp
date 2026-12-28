@@ -285,16 +285,8 @@ private:
             run.online = round;
             run.online_exit = [this](std::string message) { race_error_ = std::move(message); };
             run.track = round->rules.course;
-            run.standing = true;
             run.event_rules = false;
-            run.arcade_penalty = 0;
-            run.laps = round->rules.laps;
-            run.opponents = int(round->seats.size()) - 1;
             run.model = round->seats.front().bike.choice.model;
-            run.paint = round->seats.front().bike.choice.paint;
-            run.manual = mine_.manual;
-            run.separate = mine_.control == 2;
-            run.auto_tuck = mine_.control == 0;
             race_error_.clear();
             app_.push(ride(app_, std::move(run)));
             return true;

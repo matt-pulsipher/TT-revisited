@@ -43,6 +43,10 @@ struct Circuit {
         data(require(volume,"crs/"+name)),ad(require(volume,"crs/"+name+".ad")),
         section(course::CourseFile::parse(data).section(data,course::kSlotRunway)),
         runway(course::Runway::parse(section)) {}
+    // Session::obstacles keeps a pointer: the caller owns the result.
+    gt4r::race::Gadgets gadgets(int rules) const {
+        return gt4r::race::Gadgets::parse(course::CourseFile::parse(data).section(data,47),section,rules);
+    }
 };
 void equip(Session& game,const gt3r::Volume& volume,db::SpecDb& db,const db::CarEntry& bike) {
     auto& b=game.field.bikes.emplace_back();
@@ -67,8 +71,7 @@ void drive(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarEn
     rules.laps=laps;
     if(rules.training(name)) count=laps=1;
     Session game(track.runway,track.section,track.ad,rules);
-    const auto file=course::CourseFile::parse(track.data);
-    auto objects=gt4r::race::Gadgets::parse(file.section(track.data,47),track.section,rules.section);
+    auto objects=track.gadgets(rules.section);
     game.obstacles(objects);
     std::vector<tt::race::RiderSetup> riders;
     for(auto id:{"ttsu0020","ttya0030","ttho0035","ttka0017"}) {
@@ -149,10 +152,7 @@ void sign_models(const Circuit& track,const Rules& rules) {
 }
 void school(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarEntry>& bikes,
             const string& name,bool keys=false,unsigned pattern=10) {
-    tt::tour::Events events(db,[&](const string& path)->std::optional<Bytes>{
-        if(auto* file=volume.find(path))return volume.read(*file);
-        return std::nullopt;
-    });
+    tt::tour::Events events(db,tt::volume_reader(volume));
     int count=0,failures=0;
     for(const auto& key:events.licenses) {
         if(name!="school" && key!=name)continue;
@@ -160,8 +160,7 @@ void school(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
         const auto& test=events.event(key);
         Circuit track(volume,test.data.course);
         const auto rules=Rules::from_event(test,pattern);
-        auto file=course::CourseFile::parse(track.data);
-        auto objects=gt4r::race::Gadgets::parse(file.section(track.data,47),track.section,rules.section);
+        auto objects=track.gadgets(rules.section);
         Session game(track.runway,track.section,track.ad,rules);
         game.obstacles(objects);
         auto it=std::find_if(bikes.begin(),bikes.end(),[&](auto& b){return b.label==test.grid.front().car;});
@@ -295,10 +294,7 @@ void school(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
 // N-1, brake just short of the box and stay stopped. A near-zero
 // chassis roll used to expand the lower spine to 1e25 on these frames.
 void parked(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarEntry>& bikes) {
-    tt::tour::Events events(db,[&](const string& p)->std::optional<Bytes>{
-        if(!volume.find(p))return {};
-        return require(volume,p);
-    });
+    tt::tour::Events events(db,tt::volume_reader(volume));
     const auto& test=events.event(events.test(1,1));
     Circuit track(volume,test.data.course);
     Session game(track.runway,track.section,track.ad,Rules::from_event(test));
@@ -356,10 +352,7 @@ void parked(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
 // additional entries. Verify real placement and handover, including
 // the solo time targets which share this project with pursuits.
 void challenge_starts(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarEntry>& bikes) {
-    tt::tour::Events book(db,[&](const string& p)->std::optional<Bytes>{
-        if(auto* file=volume.find(p))return volume.read(*file);
-        return {};
-    });
+    tt::tour::Events book(db,tt::volume_reader(volume));
     std::array<int,3> counts{};
     sim::ai::RaceRandom rng(0x12345678,true);
     for(const auto& key:book.challenges) {
@@ -371,8 +364,7 @@ void challenge_starts(const gt3r::Volume& volume,db::SpecDb& db,const std::vecto
         check(rules.challenge && rules.disqualify && !rules.standing && rules.pursuit()==(row.grid>1) &&
               rules.judge.opponents==row.grid-1 && int(grid.size())==row.grid,key+" rules");
         Circuit track(volume,row.course);
-        auto file=course::CourseFile::parse(track.data);
-        auto objects=gt4r::race::Gadgets::parse(file.section(track.data,47),track.section,rules.section);
+        auto objects=track.gadgets(rules.section);
         Session game(track.runway,track.section,track.ad,rules);
         game.obstacles(objects);
         std::vector<tt::race::RiderSetup> seats;
@@ -832,10 +824,7 @@ void cone_rewind(Session& race,bool europe) {
 
 void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarEntry>& bikes) {
     using namespace tt::game;
-    tour::Events events(db,[&](const string& path)->std::optional<Bytes>{
-        if(auto* file=volume.find(path))return volume.read(*file);
-        return std::nullopt;
-    });
+    tour::Events events(db,tt::volume_reader(volume));
     for(auto [mode,held]:{std::pair{Mode::License,false},std::pair{Mode::License,true},
                           std::pair{Mode::Battle,false},std::pair{Mode::Battle,true},std::pair{Mode::Single,false},
                           std::pair{Mode::TimeTrial,false},std::pair{Mode::Championship,false}}) {
@@ -878,8 +867,7 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
         }
         Circuit track(volume,plan.track);
         Session race(track.runway,track.section,track.ad,plan.rules(events));
-        auto file=course::CourseFile::parse(track.data);
-        auto objects=gt4r::race::Gadgets::parse(file.section(track.data,47),track.section,race.rules.section);
+        auto objects=track.gadgets(race.rules.section);
         race.obstacles(objects);
         auto slot=[&](const string& model) {
             auto it=std::find_if(bikes.begin(),bikes.end(),[&](auto& b){return b.model==model;});
@@ -1347,15 +1335,11 @@ void recovery(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::Ca
 // pressures can affect the live rider, through GT4R's Modern bindings.
 void tz250_ride(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarEntry>& bikes,
                 bool attack,const char* output) {
-    tt::tour::Events book(db,[&](const string& p)->std::optional<Bytes>{
-        if(auto* file=volume.find(p))return volume.read(*file);
-        return {};
-    });
+    tt::tour::Events book(db,tt::volume_reader(volume));
     const auto& event=book.event("ttc01_yamaha_tz250_03");
     Circuit track(volume,event.data.course);
     const auto rules=Rules::from_event(event);
-    auto file=course::CourseFile::parse(track.data);
-    auto objects=gt4r::race::Gadgets::parse(file.section(track.data,47),track.section,rules.section);
+    auto objects=track.gadgets(rules.section);
     Session game(track.runway,track.section,track.ad,rules);
     game.obstacles(objects);
     std::vector<tt::race::RiderSetup> seats;
@@ -1468,16 +1452,12 @@ void tmax_challenge(const gt3r::Volume& volume,db::SpecDb& db,const char* output
         "WWWWEWEWWWWWQQWQQQQWQQWQWQQQWWQQWWWQWWQWWWQWWWQWWWWWWWWWWWWWWWEEEEWWEWWWEWWEWWEE"
         "WWEESDDCXCXXXSSDSXXXDSSX";
     static_assert(ride.size()*3==5352);
-    tt::tour::Events book(db,[&](const string& path)->std::optional<Bytes> {
-        if(const auto* file=volume.find(path))return volume.read(*file);
-        return {};
-    });
+    tt::tour::Events book(db,tt::volume_reader(volume));
     const auto& event=book.event("ttc01_yamaha_tmax_rm_05");
     Circuit track(volume,event.data.course);
     const auto rules=Rules::from_event(event);
     Session game(track.runway,track.section,track.ad,rules);
-    const auto course=course::CourseFile::parse(track.data);
-    const auto scenery=gt4r::race::Gadgets::parse(course.section(track.data,47),track.section,rules.section);
+    const auto scenery=track.gadgets(rules.section);
     game.obstacles(scenery);
     for(const auto& entry:event.grid) {
         const auto model=book.bikes.at(entry.car).model;
@@ -1526,10 +1506,7 @@ void guided_ride(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db:
     const bool cup=classic || name.starts_with("tmax") || street;
     const bool race_guide=battle || duel || trial || cup;
     using namespace tt::game;
-    tour::Events events(db,[&](const string& p)->std::optional<Bytes>{
-        if(!volume.find(p))return {};
-        return require(volume,p);
-    });
+    tour::Events events(db,tt::volume_reader(volume));
     RidePlan plan;
     std::vector<string> models(2);
     if(cup) {
@@ -1595,8 +1572,7 @@ void guided_ride(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db:
     }
     const auto rules=plan.rules(events);
     Circuit course(volume,plan.track);
-    const auto file=course::CourseFile::parse(course.data);
-    auto objects=gt4r::race::Gadgets::parse(file.section(course.data,47),course.section,rules.section);
+    auto objects=course.gadgets(rules.section);
     auto guide=rules;
     // The European FTR can win before recording its second lap. Finish
     // the reference lap independently. The actual attempt uses rules above.

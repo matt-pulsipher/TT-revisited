@@ -331,7 +331,6 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
     }
     if(!handicap && grid<start_grid.size() && (rules.standing || rules.approach<=0)) {
         const auto& g=start_grid[grid];
-        at.point=g.pos;
         // 2F1D8C, 34ADD8, 30B9CC use the same calculation for a
         // section grid and a full-course grid. The mark is the nose.
         const F angle=F(g.heading)+F::raw(0x40490fda);
@@ -523,7 +522,6 @@ void Session::begin(bool demo) {
             s.byte(0x546,12); // 30BE90 includes the untimed drive to the line
             if(rules.rolling_ticks)s.half(0x5b0,rules.rolling_ticks);
         }
-        e.furthest=e.progress;
         // 30BB14..30BC60. A grid behind the line can begin in the
         // last sector even in a timed section. At the last sector TT
         // rewinds the marker to zero for the next start crossing.
@@ -607,9 +605,6 @@ void Session::checkpoint(size_t i) {
     b.state.half(0x69e,status.ticks);
 }
 
-float Session::progress(size_t i) const {
-    return entries.at(i).progress;
-}
 u32 Session::lap_time(size_t i) const {
     const auto& e=entries.at(i);
     if(e.finished) return e.last;
@@ -711,7 +706,6 @@ void Session::score(size_t i) {
     e.station=r.station.host();
     const float advance=span(e.station,e.previous);
     if(std::abs(advance)<10) e.progress+=advance;
-    e.furthest=std::max(e.furthest,e.progress);
     // 2FBAB4, 3A2584 and 3A3000 pass F+4D3 to 305DD8.
     // A timed rejoin or an active speed cap alone need not reject
     // the lap. Keep the optional host reset out of the EE flags.
@@ -724,14 +718,6 @@ void Session::score(size_t i) {
         s.byte(0x616,d.warning);
     };
     if(e.finished)return direction();
-    auto finish=[&](u32 ms,bool failed){
-        e.time=ms;
-        e.finished=true;
-        e.failed=failed;
-        s.byte(0x4d2,1);
-        s.number(0x630,ms);
-        if(!failed && winner<0) winner=int(i);
-    };
     for(unsigned k=0;k<z.count;++k) {
         const auto& gate=z.gates[k];
         if(gate.kind==timing::Gate::Split || gate.kind==timing::Gate::Lap)record_split(i,gate);
@@ -804,7 +790,6 @@ void Session::score(size_t i) {
         e.stamp=gate.ms;
         ++e.laps;
         if(!section) e.progress=field.length*e.laps+e.station;
-        e.previous_best=e.best;
         // 2FBA68 sees the incremented crossing count and the old order.
         // A lapped rider finishes on the next lap after the leader.
         const bool leader_done=!rules.disqualify && !rules.trial && entries[rank.order[0]].finished;
@@ -821,7 +806,11 @@ void Session::score(size_t i) {
         e.next_lap(s,rules.trial && !rules.practice);
         s.number(0x630,e.stamp);
         if(section || lap.finish) {
-            finish(gate.ms,false);
+            e.time=gate.ms;
+            e.finished=true;
+            e.failed=false;
+            s.byte(0x4d2,1);
+            if(winner<0) winner=int(i);
             if (!rules.disqualify && !(r.driver>=2 && r.driver<=4))
                 b.finish(lap.driver,rules.driver.read());
         }
@@ -903,8 +892,7 @@ void SignalBoard::update(const timing::Course& course,motion::Record bike,unsign
     // 33D7A4 asks 2E5E70 for the viewed bike at fraction zero. The
     // stored substep still contributes. 34B0D8 / 5557F8 is lower_bound:
     // a position exactly on a marker has not yet passed that marker.
-    const F t=F{}+bike(0x470);
-    const F station=bike(0x908)*t+bike(0x4c4)*(F(1.f)-t);
+    const F station=timing::Rider::read(bike).distance();
     const auto begin=course.sector.begin();
     const auto n=std::lower_bound(begin,begin+course.sectors,station)-begin;
     if(n && lamps[n-1]<0)lamps[n-1]=(pattern>>(n-1))&1;

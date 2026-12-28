@@ -222,7 +222,7 @@ void Instruments::draw(Ui& ui,const tt::race::Session& race,const Ride& ride,int
     display->draw(ui,h);
 }
 
-bool Instruments::open_pause(App& app,const Ride& ride) {
+void Instruments::open_pause(App& app,const Ride& ride) {
     using Player=ui_race::StrobePlayer;
     using Movie=ui_race::StrobeMovie;
     using V=Player::Value;
@@ -233,7 +233,7 @@ bool Instruments::open_pause(App& app,const Ride& ride) {
     pause_action.clear();
     if(!pause_movie) {
         auto data=app.vfs()->read("menu/common/pause.strb");
-        if(!data || !Movie::is_movie(*data))return false;
+        if(!data || !Movie::is_movie(*data))return;
         pause_movie=std::make_shared<const Movie>(Movie::parse(*data));
     }
     pause=std::make_unique<Player>(pause_movie,[this,&app,retry,confirm,picture_enabled](std::string op,const std::vector<V>& args){
@@ -251,7 +251,6 @@ bool Instruments::open_pause(App& app,const Ride& ride) {
         if(op=="SETVAL" && args.size()>1)picture.v[control]=std::clamp(int(args[1].to_number()),-5,5);
         return V{};
     });
-    return true;
 }
 
 std::string Instruments::update_pause(App& app,double dt) {

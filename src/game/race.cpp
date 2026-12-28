@@ -600,7 +600,7 @@ class Race final:public TrackScreen {
         scene->set_gadget_bodies(&race->bodies);
         light=track_lighting(*scene);
         std::vector<tt::race::RiderSetup> mounts;
-        auto add=[&](const std::string& model,bool manual) {
+        auto add=[&](const std::string& model) {
             const auto& info=db->bikes[db->bike(model)];
             auto car=required(vfs,"car/open/"+info.model);
             auto pat=vfs.read("car/open/"+info.model+".pat");
@@ -609,7 +609,6 @@ class Race final:public TrackScreen {
             eq=offer.online?offer.online->seats.at(list.size()).bike.equipment:
                 offer.equipment(*app.db(),db->events,info.label,list.size(),offer.demo);
             b.equip(race->rules.race_spec(bike_spec(*app.db(),eq)),car);
-            if(int(list.size())>=rules.players)b.start.manual=manual;
             Outfit gear=offer.gear;
             if(!list.empty()) {
                 if(!offer.online && offer.rider_gear.at(list.size()-1))gear=*offer.rider_gear.at(list.size()-1);
@@ -628,16 +627,16 @@ class Race final:public TrackScreen {
             list.push_back(&info);
             paint.push_back(color);
         };
-        add(offer.model,offer.manual);
+        add(offer.model);
         if(!rules.exercise()) {
             if(offer.online) {
-                for(size_t i=1;i<offer.online->seats.size();++i)add(offer.online->seats[i].bike.choice.model,false);
-            } else if(offer.split())add(offer.second,offer.manual2);
+                for(size_t i=1;i<offer.online->seats.size();++i)add(offer.online->seats[i].bike.choice.model);
+            } else if(offer.split())add(offer.second);
             else if(!offer.timed() || !offer.grid.empty()) {
                 if(offer.grid.empty() && offer.opponents>0) {
                     for(auto i:db->opponents(db->bike(offer.model),offer.opponents))offer.grid.push_back(db->bikes[i].model);
                 }
-                for(const auto& model:offer.grid)if(list.size()<4)add(model,false);
+                for(const auto& model:offer.grid)if(list.size()<4)add(model);
             }
         }
         if(!offer.event.empty() && int(list.size())!=db->events.event(offer.event).data.grid)
@@ -2000,7 +1999,6 @@ std::unique_ptr<Screen> make_benchmark_race_screen(App& app, BenchmarkSession* r
     auto db = tt::game::library(app);
     tt::game::Ride offer;
     offer.replay = std::make_shared<tt::game::RideLog>(tt::game::RideLog::load(db->events, report->config().replay_path));
-    if (offer.replay->steps.empty()) throw FormatError("TT benchmark needs a replay with recorded inputs");
     static_cast<tt::game::RidePlan&>(offer) = offer.replay->plan;
     offer.theater = true;
     auto screen = std::make_unique<tt::game::Race>(app, std::move(offer));

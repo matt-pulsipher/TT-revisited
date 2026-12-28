@@ -506,12 +506,11 @@
          if (!console) return number((there() && !self->unreadable) || (s->card.has_game_data && !self->card().connected()) ? 0 : 1);
          return number(!s->card.connected ? -1 : there() || s->card.has_game_data ? 0 : 1);
      });
-@@ -1402,7 +1445,16 @@ Value GameNatives::make_card_manager(Args a) {
+@@ -1402,7 +1445,21 @@ Value GameNatives::make_card_manager(Args a) {
          return Value::array({text("OK"), object_value(game)});
      });
-     // saveNew(manager, title): the save made anew; save(manager): written over.
--    file->method("saveNew", [self, s, real, there, console](Vm&, const Value&, Args a) {
-+    file->method("saveNew", [self, s, real, there, console](Vm& vm, const Value&, Args a) {
++    // A game with writeRiderFile saves the rider there, in place of the card.
++    auto rider_file = [s](Vm& vm) -> std::optional<Value> {
 +        if (auto g=vm.lookup("game").as<Object>()) {
 +            const auto fn=g->get("writeRiderFile");
 +            if(fn.p) {
@@ -521,24 +520,22 @@
 +                return text("OK");
 +            }
 +        }
++        return std::nullopt;
++    };
+     // saveNew(manager, title): the save made anew; save(manager): written over.
+-    file->method("saveNew", [self, s, real, there, console](Vm&, const Value&, Args a) {
++    file->method("saveNew", [self, s, real, there, console, rider_file](Vm& vm, const Value&, Args a) {
++        if (auto saved = rider_file(vm)) return *saved;
          if (!s->card.connected) return text("DEVICE_ERROR");
          if (!console && real()) { // (a new game beside the one there)
              if (there()) *self->card_save = self->library().open(self->library().new_card(), self->codes(), self->rt.reader());
-@@ -1419,7 +1471,16 @@ Value GameNatives::make_card_manager(Args a) {
+@@ -1419,7 +1476,8 @@ Value GameNatives::make_card_manager(Args a) {
          s->card.has_game_data = true, s->need_save = false;
          return text("OK");
      });
 -    file->method("save", [self, s, real, there, console](Vm&, const Value&, Args a) {
-+    file->method("save", [self, s, real, there, console](Vm& vm, const Value&, Args a) {
-+        if (auto g=vm.lookup("game").as<Object>()) {
-+            const auto fn=g->get("writeRiderFile");
-+            if(fn.p) {
-+                if(!s->card.connected || !vm.call(fn,{}).truthy())return text("DEVICE_ERROR");
-+                s->card.has_game_data=true;
-+                s->need_save=false;
-+                return text("OK");
-+            }
-+        }
++    file->method("save", [self, s, real, there, console, rider_file](Vm& vm, const Value&, Args a) {
++        if (auto saved = rider_file(vm)) return *saved;
          if (!s->card.connected) return text("DEVICE_ERROR");
          if (!console && real()) {
              const bool ok = self->write_game(a.size() > 1 ? a[1].to_string() : std::string("Game Data")) == save::Result::Ok;
@@ -1959,12 +1956,11 @@
          if (const std::time_t t = host::mtime(p.string()).value_or(0); last.empty() || t > newest) last = p.string(), newest = t;
      }
      return last;
-@@ -510,7 +501,7 @@ void install_replay_list(GameNatives& n, Object& manager, const std::string& mod
+@@ -510,7 +501,5 @@ void install_replay_list(GameNatives& n, Object& manager, const std::string& mod
          auto save = [s, files, over, made, weak, np, mode](Vm&, const Value&, Args) {
              const std::shared_ptr<Object> o = weak.lock();
-             // (Over one of Gran Turismo 4's own: that one goes, a new one is written.)
+-            // (Over one of Gran Turismo 4's own: that one goes, a new one is written.)
 -            if (!over->empty() && std::filesystem::path(*over).extension() != ".gt4rrep") remove_replay(*over), over->clear();
-+            if (!over->empty() && std::filesystem::path(*over).extension() != ".ttrp") remove_replay(*over), over->clear();
              const bool ok = o && s->pending_replay && s->pending_replay->save && s->pending_replay->save(o->get("title").to_string(), *over);
              over->clear();
              *files = replays_for(*np, mode), made->clear();

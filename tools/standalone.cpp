@@ -940,8 +940,7 @@ struct StatusCheck {
         check.difference("status icon",0,frames,line.kind==Line::WrongWay,ref.r32(l+0x30));
         check.difference("status color",0,frames,line.kind==Line::WrongWay?0x80ffffff:
                          line.kind==Line::Penalty?0x800000c8:0x80c8c8c8,ref.r32(l+0x20));
-        string text;
-        for(u32 i=0;i<0xc0 && ref.r8(l+0x90+i);++i)text+=char(ref.r8(l+0x90+i));
+        const string text=ref.read_cstr(l+0x90,0xc0);
         string want;
         switch(line.kind) {
         case Line::Penalty:want=std::to_string(line.seconds)+" sec. penalty";++penalties;break;
@@ -1032,11 +1031,7 @@ struct BoardCheck {
         show_time=(ref.r32(d+0x5c)&0x10)!=0;
         if(ref.r32(d+0xcc)!=0x3f800000)throw FormatError("Expected visible Challenge board");
     }
-    string text(u32 at,size_t limit) const {
-        string result;
-        for(size_t i=0;i<limit && ref.r8(at+i);++i)result.push_back(char(ref.r8(at+i)));
-        return result;
-    }
+    string text(u32 at,u32 limit) const {return ref.read_cstr(at,limit);}
     void compare(const Board& live) {
         constexpr u32 gap=0x80000;
         sounds.clear();
@@ -1316,7 +1311,6 @@ int replay_exit(Check& check) {
     ref.w32(cm+0x154,ref.r32(cm+0x170));
     ref.w32(cm+0x1b8,0xffffffff);
     ref.w32(cm+0xf8,input);
-    ref.w32(m+0xf0,0);
     ref.w32(input+0x198,1);
     unsigned shots=0;
     using Style=gt4r::race::ReplayStyle;
@@ -1433,18 +1427,13 @@ int test_board(Check& check) {
     ref.w32(input+0x198,1);
     ref.w32(input+0x188,0);
     ref.w32(input+0x1b8,0);
-    auto read=[&](u32 at) {
-        string v;
-        for(int i=0;i<100 && ref.r8(at+i);++i)v+=char(ref.r8(at+i));
-        return v;
-    };
     ref.hle(0x43be20,[](Ee&){},"Start result movie");
     ref.hle(0x43c0d8,[](Ee&){},"Advance movie");
     ref.hle(0x37e390,[](Ee&){},"Arcade standings");
     ref.hle(0x2e84a0,[](Ee&){},"Recording closed");
     string text;
     int grade=-1;
-    ref.hle(0x43d738,[&](Ee& e){text=read(e.a(1));},"Return string");
+    ref.hle(0x43d738,[&](Ee& e){text=ref.read_cstr(e.a(1),100);},"Return string");
     ref.hle(0x43d7c8,[&](Ee& e){grade=int(F::raw(e.fpr[12]).host());},"Return grade");
     ref.hle(0x43d3b8,[](Ee&){},"Copy value");
     ref.hle(0x43d510,[](Ee&){},"Release value");
@@ -1476,7 +1465,6 @@ int test_board(Check& check) {
         const u32 d=ref.r32(r+0xe4e0);
         const auto messages=[&](bool replay) {
             std::memset(ref.host_ptr(m+0x8fc,0x20),0,0x20);
-            ref.w32(m+0x918,0);
             ref.w32(m+0xdc,0);
             ref.w32(d+0x20,replay?2:0);
             ref.w8(d+0x35,0);
@@ -2612,14 +2600,10 @@ int compare(const char* image,const char* state,unsigned steps,const char* tape,
     if(boundary && string(boundary)=="sound-pool")return tt::check_sound_pool(ram,race,volume);
     if(boundary && string(boundary)=="sound-scene")return tt::check_sound_scene(ram,race,volume);
     if(boundary && string(boundary)=="ambience")return tt::check_course_audio(ram,race,volume,db);
-    if(boundary && (string(boundary)=="license-signs" || string(boundary)=="license-controls")) {
-        Ee ref;
-        tt::load_snapshot(ref,ram);
-        Check check{ref,race,ram};
-        if(string(boundary)=="license-controls")return license_entries(check);
-        return license_signs(check,volume);
-    }
-    if(boundary && (string(boundary)=="challenge-board" || string(boundary)=="series-grid" || string(boundary)=="series-save" || string(boundary)=="movie-sound" ||
+    if(boundary && (string(boundary)=="license-signs" || string(boundary)=="license-controls" ||
+                    string(boundary)=="race-music" || string(boundary)=="race-level" ||
+                    string(boundary)=="event-grid" || string(boundary)=="garage-tuning" || string(boundary)=="free-race" ||
+                    string(boundary)=="challenge-board" || string(boundary)=="series-grid" || string(boundary)=="series-save" || string(boundary)=="movie-sound" ||
                     string(boundary)=="camera-motion" || string(boundary)=="ghost-display" || string(boundary)=="bike-joints" ||
                     string(boundary)=="bike-detail" || string(boundary)=="bike-wheels" || string(boundary)=="wheel-turn" ||
                     string(boundary)=="replay-effects" ||
@@ -2629,6 +2613,13 @@ int compare(const char* image,const char* state,unsigned steps,const char* tape,
         Ee ref;
         tt::load_snapshot(ref,ram);
         Check check{ref,race,ram};
+        if(string(boundary)=="license-controls")return license_entries(check);
+        if(string(boundary)=="license-signs")return license_signs(check,volume);
+        if(string(boundary)=="race-level")return race_level(check,volume);
+        if(string(boundary)=="race-music")return race_music(check,volume);
+        if(string(boundary)=="garage-tuning")return garage_tuning(check,db,events);
+        if(string(boundary)=="free-race")return free_race(check,db,events);
+        if(string(boundary)=="event-grid")return event_grids(check,db,events);
         if(string(boundary)=="challenge-board")return challenge_board(check);
         if(string(boundary)=="series-grid")return series_grid(check,events);
         if(string(boundary)=="series-save")return series_save(check,db,events);
@@ -2658,20 +2649,6 @@ int compare(const char* image,const char* state,unsigned steps,const char* tape,
         if(string(boundary)=="instruments")return instrument_checks(check,volume,db);
         if(string(boundary)=="split-times")return split_times(check);
         return string(boundary)=="replay-exit"?replay_exit(check):race_panels(check);
-    }
-    if(boundary && (string(boundary)=="race-music" || string(boundary)=="race-level")) {
-        Ee ref;
-        tt::load_snapshot(ref,ram);
-        Check check{ref,race,ram};
-        return string(boundary)=="race-level"?race_level(check,volume):race_music(check,volume);
-    }
-    if(boundary && (string(boundary)=="event-grid" || string(boundary)=="garage-tuning" || string(boundary)=="free-race")) {
-        Ee ref;
-        tt::load_snapshot(ref,ram);
-        Check check{ref,race,ram};
-        if(string(boundary)=="garage-tuning")return garage_tuning(check,db,events);
-        if(string(boundary)=="free-race")return free_race(check,db,events);
-        return event_grids(check,db,events);
     }
     if(!recorded && ram[c+0x20a24])throw FormatError("Expected a live race");
     const int setup_case=!boundary?-1:string(boundary)=="battle-grid"?0:
@@ -2894,42 +2871,18 @@ int compare(const char* image,const char* state,unsigned steps,const char* tape,
         for(unsigned slot=0;slot<unsigned(rules.players);++slot)
             ref.call(0x2e7be0,{Arg::ptr(race.controller(ram,true,slot)+0xdc)});
     }
-    if(boundary && string(boundary)=="dive-roadside") {
-        Check scene{ref,race,ram};
-        return roadside(scene,native);
-    }
-    if(boundary && string(boundary)=="leaves") {
-        Check check{ref,race,ram};
-        return leaf_particles(check,volume);
-    }
-    if(boundary && string(boundary)=="wheel-effects") {
-        Check check{ref,race,ram};
-        return wheel_particles(check,native,course_file.section(data,course::kSlotEnv));
-    }
-    if(boundary && string(boundary)=="sparks") {
-        Check check{ref,race,ram};
-        return spark_contacts(check,native,volume,plan);
-    }
-    if(boundary && string(boundary)=="race-sound") {
-        Check sound{ref,race,ram};
-        return race_sound(sound,native,volume);
-    }
-    if(boundary && string(boundary)=="start-pace") {
-        Check check{ref,race,ram};
-        return start_pace(check,native);
-    }
-    if(boundary && string(boundary)=="port-output") {
-        Check check{ref,race,ram};
-        return port_output(check,native);
-    }
-    if(boundary && string(boundary)=="battle-wear") {
-        Check options{ref,race,ram};
-        return battle_wear(options,native);
-    }
-    if(boundary && string(boundary)=="arcade-options") {
+    Check check{ref,race,ram};
+    if(trial=="dive-roadside")return roadside(check,native);
+    if(trial=="leaves")return leaf_particles(check,volume);
+    if(trial=="wheel-effects")return wheel_particles(check,native,course_file.section(data,course::kSlotEnv));
+    if(trial=="sparks")return spark_contacts(check,native,volume,plan);
+    if(trial=="race-sound")return race_sound(check,native,volume);
+    if(trial=="start-pace")return start_pace(check,native);
+    if(trial=="port-output")return port_output(check,native);
+    if(trial=="battle-wear")return battle_wear(check,native);
+    if(trial=="arcade-options") {
         if(plan.mode!=Mode::Single)throw FormatError("Expected Arcade Single");
-        Check options{ref,race,ram};
-        return arcade_options(options,native);
+        return arcade_options(check,native);
     }
     // 2F1118 clears the collision array. 33AB34..B4 binds the already
     // loaded scene model for each entry after the reset. The dormant
@@ -2990,10 +2943,7 @@ int compare(const char* image,const char* state,unsigned steps,const char* tape,
         for(auto p=ref.r32(object_list+8);p && count<=objects.placements.size();p=ref.r32(p))++count;
         if(count!=objects.placements.size())throw FormatError("Mismatched course object count");
     }
-    if(trial=="course-objects") {
-        Check check{ref,race,ram};
-        return ttcheck::object_impacts(check,native,objects,object_list,course);
-    }
+    if(trial=="course-objects")return ttcheck::object_impacts(check,native,objects,object_list,course);
     unsigned object_hits=0,wall_hits=0,wall_falls=0;
     // This is the return from the seated torso's 2E5740. A successful
     // call writes F+69D/F+69E and J+1D34, all checked every step below.
@@ -3033,7 +2983,6 @@ int compare(const char* image,const char* state,unsigned steps,const char* tape,
             if(e.a(1)==10)++failed_tests;
         }
     });
-    Check check{ref,race,ram};
     std::optional<ttcheck::ObjectCheck> course_objects;
     if(!objects.placements.empty()) {
         course_objects.emplace(check,object_list);
@@ -3102,6 +3051,12 @@ int compare(const char* image,const char* state,unsigned steps,const char* tape,
             staged=true;
         }
         const auto gear=native.field.bikes[0].state.bytes[0x540];
+        // Write a controller frame as the game's pad buffer, all 32 bytes or the first 16.
+        const auto write_pad=[&](const tt::motion::PadFrame& pad,u32 at,size_t size) {
+            std::array<u8,32> packet{};
+            pad.to_bytes(packet.data());
+            ref.write_bytes(at,ByteSpan(packet).first(size));
+        };
         if(manual_start) {
             tt::motion::PadFrame pad{};
             pad.flags=7;pad.kind=3;pad.count=6;
@@ -3119,9 +3074,7 @@ int compare(const char* image,const char* state,unsigned steps,const char* tape,
                 if(t==260 || t==360 || t==540)pad.shift=1;
                 if(t==705 || t==802)pad.shift=-1;
             }
-            std::array<u8,32> packet{};
-            pad.to_bytes(packet.data());
-            ref.write_bytes(input.frame,packet);
+            write_pad(pad,input.frame,32);
         } else if(controls)ttcheck::battle_pads(check);
         else if(tread_run) {
             // Identical controller requests for the two implementations.
@@ -3133,9 +3086,7 @@ int compare(const char* image,const char* state,unsigned steps,const char* tape,
                 if(t<442)pad.throttle=i?3100:4096;
                 else pad.brake=i?4096:3050;
                 pad.steer=t<230?0:t<330?(i?-950:750):(i?400:-570);
-                std::array<u8,32> packet{};
-                pad.to_bytes(packet.data());
-                ref.write_bytes(ref.r32(race.bike(i)+12)+0x150,packet);
+                write_pad(pad,ref.r32(race.bike(i)+12)+0x150,32);
             }
         } else if(wheels) {
             for(unsigned i=0;i<2;++i) {
@@ -3145,16 +3096,12 @@ int compare(const char* image,const char* state,unsigned steps,const char* tape,
                 port.axis[25]=s16(check.step<500?170:0);
                 port.axis[26]=s16(check.step<500?0:210);
                 const auto pad=tt::input::read_pad(port,{},0).frame;
-                std::array<u8,32> packet{};
-                pad.to_bytes(packet.data());
-                ref.write_bytes(ref.r32(race.bike(i)+12)+0x150,packet);
+                write_pad(pad,ref.r32(race.bike(i)+12)+0x150,32);
             }
         } else if(penalty) {
             tt::motion::PadFrame pad{};
             pad.flags=7;pad.kind=3;pad.count=6;pad.throttle=4096;
-            std::array<u8,32> packet{};
-            pad.to_bytes(packet.data());
-            ref.write_bytes(input.frame,ByteSpan(packet).first(16));
+            write_pad(pad,input.frame,16);
         } else if(runout && (school || native.done)) {
             tt::motion::PadFrame pad{};
             if(!native.done) {
@@ -3162,13 +3109,9 @@ int compare(const char* image,const char* state,unsigned steps,const char* tape,
                 if(check.step<=1900)pad.throttle=4096;
                 else pad.brake=4096;
             }
-            std::array<u8,32> packet{};
-            pad.to_bytes(packet.data());
-            ref.write_bytes(input.frame,ByteSpan(packet).first(16));
+            write_pad(pad,input.frame,16);
         } else if(lap) {
-            std::array<u8,32> packet{};
-            rider.poll(native,check.step).to_bytes(packet.data());
-            ref.write_bytes(input.frame,ByteSpan(packet).first(16));
+            write_pad(rider.poll(native,check.step),input.frame,16);
         } else if(!recorded && !battle && !view)input.supply(ref,check.step);
         std::array<tt::motion::PadFrame,2> pads{};
         std::array<std::array<u8,32>,2> recorded_pad{};

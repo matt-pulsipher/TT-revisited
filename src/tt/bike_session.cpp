@@ -1,4 +1,5 @@
 #include "tt/bike_session.h"
+#include "tt/bike_recovery.h"
 #include "tt/bike_body.h"
 #include "tt/bike_events.h"
 #include "tt/bike_hull.h"
@@ -53,8 +54,7 @@ void Machine::place(const RoadGround& road,Start at) {
     auto& s=state;
     const auto p=input().params;
     const F speed=ee::min(F(at.speed),p(0x101c));
-    at.speed=speed.host();
-    start.speed=at.speed;
+    start.speed=speed.host();
     s.byte(0x460,at.slot);
     s.byte(0x462,at.manual);
     s.byte(0x463,1);
@@ -128,25 +128,13 @@ void Machine::place(const RoadGround& road,Start at) {
         s.byte(w+0xb2,255);
         s.put(w+0xb8,1);
     }
-    const auto surface=ground(input(),true);
-    for(u32 i=0;i<3;++i)s.put(0x30+4*i,surface.position[i]);
-    matrix(0x3c,surface.basis);
-    s.put(0x594,surface.pitch);
-    s.put(0x598,surface.bank);
-    s.put(0x588,surface.pitch+gt4r::race::posture::atan2(p(0x40)-p(0x44),p(0x18)));
-    s.put(0x58c,surface.bank);
-    matrix(0xc,axes(s(0x588),s(0x58c),s(0x590)));
+    settle(*this);
     // 2E6FE0 -> 2EC7F8 / 2EC9C0. Seed the camera filters from
     // the settled bike before any feedback or vibration calculations.
     view.put(0xc,s(0x588));
     view.put(0x18,s(0x588)-s(0x594));
     view.put(0x2c,s(0x58c)*rules->tuning(0x2e58));
     feedback.byte(2,128);
-    s.put(8,s(0x38)+p(0x3c)/s(0x2c));
-    for (u32 i=0;i<2;++i) {
-        const auto h=hub_offset(input(),i);
-        for(u32 k=0;k<3;++k)s.put(wheel_offset(i)+0xc+4*k,h[k]);
-    }
     for(u32 k=0;k<3;++k)s.put(0x638+4*k,s(0x30+4*k));
     s.number(0x644,s.read().word(0x4c8));
     s.byte(0x540,1);
