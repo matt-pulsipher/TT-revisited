@@ -1979,7 +1979,7 @@
  #include "gt4r/menu/faces_car.h"
  #include "gt4r/menu/stand_ins.h"
  #include "gt4r/photo/film.h"
-@@ -87,9 +90,12 @@ std::string SoundCall::text() const {
+@@ -87,9 +90,21 @@ std::string SoundCall::text() const {
  // The world
  // ---------------------------------------------------------------------------------------------
 
@@ -1988,8 +1988,17 @@
  Runtime::Runtime(FileReader read, Config config) : read_(std::move(read)), config_(std::move(config)) {
      game_ = std::make_unique<GameState>();
      game_->option_defaults(config_.region);
-+    if (config_.tourist_trophy()) tt::language_defaults(*game_, config_.language);
++    const auto* disc = tt::release_for_product(config_.product);
++    if (disc) tt::language_defaults(*game_, config_.language);
++    // A fresh PAL profile already has a default language. Only a saved
++    // choice should bypass the question, including a saved English choice.
++    const bool pal = disc && disc->zone == "EU";
++    if (pal) game_->options.erase("language");
      load_options();
++    if (pal) {
++        saved_boot_language_ = disc->supports(game_->option_text("language"));
++        if (!saved_boot_language_) game_->options["language"] = config_.language;
++    }
      vm_ = std::make_unique<Vm>([this](const std::string& name) -> std::optional<Bytes> {
          std::string path = name;
 @@ -129,6 +135,7 @@ Runtime::~Runtime() {
@@ -2061,7 +2070,19 @@
      page_music_.clear();
      running_.clear();
      events_.clear();
-@@ -1173,6 +1197,7 @@ void Runtime::open_page(std::shared_ptr<LiveWidget> page, bool replace, std::fun
+@@ -1180,6 +1213,11 @@
+ void Runtime::open_page(std::shared_ptr<LiveWidget> page, bool replace, std::function<void()> then) {
+     if (replace) {
++        // Keep LoadRoot's card check. CheckRoot is where the PAL chooser
++        // continues after SetLanguage, already loaded on a returning boot.
++        if (saved_boot_language_ && project_name_ == "boot" && page->name == "LanguageRoot" &&
++            current_page() && current_page()->name == "LoadRoot")
++            if (auto check = root_widget_->child("CheckRoot")) page = std::move(check);
+         replacing_ = true;
+         while (!pages_.empty()) close_page(pages_.back());
+         replacing_ = false;
+     }
+@@ -1186,6 +1224,7 @@ void Runtime::open_page(std::shared_ptr<LiveWidget> page, bool replace, std::fun
      if (std::find(pages_.begin(), pages_.end(), page) != pages_.end()) return;
      // A recent event (base/flight_recorder.h) before the page runs, so a crash while it loads names it.
      gt3r::flight_recorder::record("page", "%s/%s", project_name_.c_str(), page->name.c_str());
