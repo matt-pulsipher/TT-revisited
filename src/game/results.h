@@ -17,7 +17,7 @@ class Results {
         std::string name,time;
     };
     std::vector<Row> rows;
-    std::vector<int> before;
+    std::vector<int> before,points_by_place;
     std::vector<size_t> previous_order,total_order;
     gt4r::race::ResultBoard board;
     std::shared_ptr<const Movie> movie;
@@ -27,7 +27,9 @@ class Results {
     bool school=false,challenge=false,championship=false,first_round=false;
     int phase=0;
     HudState goals;
-    std::unique_ptr<render::View3D> view;
+    // SDL queues the composites until the frame is presented. Each bike
+    // needs its own target until then. A trophy uses the first one alone.
+    std::array<std::unique_ptr<render::View3D>,tt::race::kMaxField> views;
     std::unique_ptr<render::GpuModel> trophy;
     gt4r::race::LicenseTrophy movement;
     App& host;
@@ -41,6 +43,7 @@ public:
     Results(App&,RaceHud&,const tt::race::Session&,const Ride&,const std::vector<const Bike*>&);
     bool is_test()const{return school || challenge;}
     bool has_movie()const{return bool(player);}
+    SDL_FRect test_view(Ui&)const;
     bool orbit()const{return test.orbit;}
     int grade()const{return test.grade;}
     bool test_exit(gt3r::u32 edges){return challenge && test.step(edges);}

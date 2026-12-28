@@ -38,6 +38,7 @@ struct BikeShadow {
 };
 void silhouette(gt3r::scene::Model&,gt3r::u32 color);
 gt3r::u32 shadow_color(const CourseScene*);
+render::Vec3 shadow_shear(const CourseScene&);
 Projection cast_shadow(const CourseScene&,const gt4r::race::CarLight&,render::Vec3 at);
 
 class Human {
@@ -117,6 +118,7 @@ struct BikeVisual {
     Snapshot capture() const;
     void restore(const Snapshot&,const tt::race::Session&,size_t slot);
     void show_riders(const tt::race::Session&,size_t slot);
+    void update_machine(const motion::Machine&,bool reset);
     void update(const tt::race::Session&,size_t slot,bool reset);
     void studio(Items&,const riding::EditorMotion&,const Form&,const RiderFrame&,posture::F steer,const Projection&);
     struct Shading {

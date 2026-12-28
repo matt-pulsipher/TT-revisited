@@ -9,6 +9,28 @@ Install Git, CMake 3.21 or newer and a C++20 compiler. Use the TT project root
 for all commands. TT stages its engine changes in `build/tt-ui` and leaves
 the tracked engine files alone.
 
+## Cached desktop builds
+
+For a fresh desktop worktree with Ninja and ccache on your PATH, opt into
+compiler caching when configuring. The normal platform flags still apply.
+If you reached the checkout through a symbolic link such as `/tmp` on macOS,
+run `cd -P .` first. This keeps CMake and ccache on the same physical path.
+
+```sh
+./tools/configure.sh -G Ninja -DTTR_CCACHE=ON
+cmake --build build --target ttr tt_ride_test -j 8
+```
+
+Use a recent ccache (tested with 4.14.4). The first build populates the
+cache. A new worktree using the same compiler, options and cache directory
+can reuse unchanged objects from TT and both engines. Every checkout keeps
+its own build directory and generated overlays. Fetching sources, applying
+overlays and linking still run locally.
+
+Repeat just the build command after a source edit. If an existing build
+uses another generator, keep that generator. To disable the option on a
+configured tree, run `./tools/configure.sh -DTTR_CCACHE=OFF`.
+
 ## macOS
 
 On Apple Silicon, install the [GT4R build dependencies](https://github.com/matt-pulsipher/GT4-revisited/blob/master/docs/BUILDING.md).

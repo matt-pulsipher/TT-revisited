@@ -256,8 +256,7 @@ void BikeVisual::show_riders(const tt::race::Session& race,size_t slot) {
     }
 }
 
-void BikeVisual::update(const tt::race::Session& race,size_t slot,bool reset) {
-    const auto& bike=race.field.bikes.at(slot);
+void BikeVisual::update_machine(const motion::Machine& bike,bool reset) {
     if(reset)for(auto& wheel:wheels)wheel.sample={};
     const auto& s=bike.state;
     const float brake=std::max(s.get(0xc4),s.get(0x1b8));
@@ -268,6 +267,10 @@ void BikeVisual::update(const tt::race::Session& race,size_t slot,bool reset) {
     lit=motion::draw_mode(bike.input(),context)>=2;
     brake_strength=reset ? float(braking) : std::clamp(brake_strength+(braking?.25f:-.25f),0.f,1.f);
     model.instruments(s.get(0x650),s.get(0x5e0),brake,reset);
+}
+
+void BikeVisual::update(const tt::race::Session& race,size_t slot,bool reset) {
+    update_machine(race.field.bikes.at(slot),reset);
     show_riders(race,slot);
 }
 

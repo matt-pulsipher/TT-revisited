@@ -166,7 +166,12 @@ bool CourseCamera::step(const gt4r::race::ReplayScript& script,Record s,Record p
     fresh=!current || ended;
     if(fresh) {
         if(current)dissolve=current->dissolve;
-        current=script.choose(v.host());
+        if(requested>=0 && size_t(requested)<script.records.size()) {
+            current=&script.records[size_t(requested)];
+            if(current->car_frame() || progress()<F{} || one<progress())current=nullptr;
+        } else current=nullptr;
+        requested=-1;
+        if(!current)current=script.choose(v.host());
         if(!current)return false;
         frame=0;
         scale=draw(random);
