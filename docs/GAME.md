@@ -111,23 +111,25 @@ For a bug report, open **Settings → Disc & saves → About** or run
 `build/ttr --version`. Both show the TT, GT4 and GT3 revisions compiled
 into the game. TT can use a newer GT3 revision than the one recorded by GT4.
 
-### HUD overlays
+### Race display mods
 
-Install a Lua overlay ZIP in **Settings → Mods**, open the mod's page, enable the mod and
-allow **Run Lua overlay**. Only allow scripts from authors you trust. Installing the ZIP
-alone leaves the script off. If the script changes, allow it again. Each mod's page shows its
-own controls and errors. Online rides follow the host's [HUD overlay rule](ONLINE.md#set-up-the-race).
-API 1 HUDs run during live riding. API 2 adds single-view replays, standings, gaps, wear when
-enabled, fitted tire types and race events. Split screen skips overlays. *TV Timing* follows the
-selected rider. *Race Director* can switch offline replay shots until you take over. *Race Report*
-can write offline results. See the [shared overlay guide](https://github.com/matt-pulsipher/GT3-revisited/blob/00d263076952feb299322549b17f49acd47c4c48/docs/OVERLAYS.md).
+Install a ZIP in **Settings → Mods** and open the mod’s page. For *TV Timing* or radar,
+turn on **Show during races**. *Race Director* uses **Allow camera changes** to follow
+riders in offline replays until you take over. *Race Report* uses **Save race results**
+to write a summary of your last offline ride.
+
+These switches start off. Only turn them on if you trust the author. If the mod’s code or
+permissions change, review it again. A pack’s bikes or events can stay enabled separately.
+Split screen keeps the original display. Online rides follow the host’s
+[race display rule](ONLINE.md#set-up-the-race).
+See the [shared overlay guide](https://github.com/matt-pulsipher/GT3-revisited/blob/ff95b0fd08d3a756788bb39d26b2de896ba94c8e/docs/OVERLAYS.md).
 
 ### Offline events
 
 Install and enable a TT event mod in **Settings → Mods**. Open **Event creator**, choose the event
 and select **Ride**. The Event row only appears when compatible presets are installed. Choose
 **Custom** to return to the ordinary editor. *Tsukuba Sprint* demonstrates a fixed grid and
-per-rider settings. The [event guide](https://github.com/matt-pulsipher/GT3-revisited/blob/00d263076952feb299322549b17f49acd47c4c48/docs/EVENT_RULES.md) covers
+per-rider settings. The [event guide](https://github.com/matt-pulsipher/GT3-revisited/blob/ff95b0fd08d3a756788bb39d26b2de896ba94c8e/docs/EVENT_RULES.md) covers
 time penalties, ballast and computer rider settings, including adjustments by corner.
 TT has no service stops, rider changes or refueling. Presets leave online rides and the career alone.
 
