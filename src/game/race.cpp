@@ -374,6 +374,7 @@ class Race final:public TrackScreen {
     }
     std::vector<const Bike*> list;
     std::array<gt4r::sim::Equipment,tt::race::kMaxField> equipment;
+    std::vector<std::array<const char*,2>> overlay_tires;
     std::vector<int> paint;
     Instruments hud;
     std::unique_ptr<Results> results;
@@ -471,7 +472,89 @@ class Race final:public TrackScreen {
         if(all)effects.reset(offer.halves());
         else effects.step(*race,riders);
     }
+    bool overlay_view()const {
+        return !offer.halves() && !editor && !offer.attract && !offer.develop && !offer.best_shot &&
+               (!network || (!network->menu() && network->session.phase()==online::Race::Phase::Riding));
+    }
+
+    void sample_overlay() {
+        namespace overlay=gt3r::overlay;
+        if(!host.overlays.broadcast(offer.online!=nullptr) || !overlay_view())return;
+        overlay::Race r;
+        r.online=offer.online!=nullptr;
+        r.mode=playback?overlay::Mode::Replay:offer.demo?overlay::Mode::Watch:overlay::Mode::Drive;
+        r.course=offer.track;
+        r.length=race->field.length;
+        r.elapsed=race->elapsed()*.001;
+        r.laps=race->rules.trial?0:race->rules.laps;
+        r.time_limit=race->rules.trial?0:race->rules.limit_minutes*60.;
+        r.started=stage!=Stage::Count && !race->clock.await_line;
+        r.focus=(shots()?shots()->target():seat(0))+1;
+        r.can_direct=!r.online && shots() && shots()->can_direct() && !cameras.records.empty() && host.overlays.director();
+        if(r.can_direct)r.cameras=int(cameras.records.size());
+        // A bike keeps its fitted tires throughout a ride. Read the two part rows
+        // once per entry, and only while a timing overlay is active.
+        if(overlay_tires.size()!=list.size()) {
+            overlay_tires.assign(list.size(),{"",""});
+            for(size_t i=0;i<list.size();++i) {
+                try { overlay_tires[i]=tour::fitted_tires(*host.db(),equipment[i]); }
+                catch(const FormatError&) { /* No tire labels for incomplete mod bikes. */ }
+            }
+        }
+        r.standings.reserve(race->entries.size());
+        for(size_t i=0;i<race->entries.size() && i<list.size();++i) {
+            if(network && network->session.result(int(i)).out)continue;
+            const auto& rider=race->entries[i];
+            const auto& s=race->field.bikes[i].state;
+            auto& e=r.standings.emplace_back();
+            e.id=int(i+1);
+            e.position=rider.place;
+            e.player=int(i)==seat(0);
+            e.label=list[i]->label;
+            e.name=list[i]->short_name;
+            e.front=overlay_tires[i][0];
+            e.rear=overlay_tires[i][1];
+            e.category=list[i]->racing?"Racing":"Road";
+            if(const auto* book=race->rules.behavior.get()) {
+                const auto& entry=book->cars[i];
+                e.driver=entry.driver;
+                if(!entry.category.empty())e.category=entry.category;
+                e.ballast=entry.ballast_kg;
+                e.penalty=rider.steward.seconds(*book,int(i));
+            }
+            e.speed=s.get(0x5e0);
+            e.laps=rider.laps;
+            e.distance=rider.progress;
+            if(r.can_direct)for(int n=0;n<r.cameras;++n) {
+                const auto& shot=cameras.records[size_t(n)];
+                if(!shot.car_frame() && !shot.on_time())e.offer_shot(n+1,shot.start,shot.end,rider.station,r.length);
+            }
+            e.finished=rider.finished;
+            if(e.finished)e.finish_time=rider.time*.001;
+            if(e.player && e.finished)r.complete=true;
+            if(rider.on_clock && !e.finished)e.lap_time=race->lap_time(int(i))*.001;
+            if(rider.last)e.last_lap=rider.last*.001;
+            if(rider.best)e.best_lap=rider.best*.001;
+            if(s.get(0x624)>0)e.contact=s.bytes[0x628]==2?2:1;
+            for(const auto& hit:race->field.hits)
+                if(hit.car==int(i) && hit.other>=0 && size_t(hit.other)<list.size()) {
+                    e.contact=2;
+                    e.other=hit.other+1;
+                    break;
+                }
+            e.pit=s.bytes[0x649]==2;
+            e.off_track=!e.pit && s.bytes[0x648]==2;
+            if(motion::tire_display(s.read(),race->rules.show_wear()))
+                for(unsigned w=0;w<2;++w)
+                    e.tires[w]=1.f-std::clamp(float(motion::tire_level(s.read(),w))/127.f,0.f,1.f);
+        }
+        std::stable_sort(r.standings.begin(),r.standings.end(),[](const auto& a,const auto& b){return a.position<b.position;});
+        host.overlays.observe(std::move(r));
+    }
+
     void restart() {
+        host.overlays.begin_race(host.data_dir());
+        overlay_tires.clear();
         quiet();
         replay_quit=false;
         hud.resume();
@@ -549,7 +632,7 @@ class Race final:public TrackScreen {
                                               race->entries.at(i).place,int(i),list[i]->label.c_str());
             }
         }
-        const bool timed_arcade=!offer.online && !offer.replay && !offer.demo &&
+        const bool timed_arcade=!offer.online && !offer.replay && !offer.demo && !offer.behavior &&
             (offer.mode==Mode::Single || offer.mode==Mode::Duel || offer.mode==Mode::TimeTrial);
         arcade_limit=restoring?restoring->limit:timed_arcade?game.option_int("arcade_time_limit"):0;
         race->timer.arm(arcade_limit);
@@ -595,7 +678,7 @@ class Race final:public TrackScreen {
         auto& gpu=*app.gpu();
         auto& vfs=*app.vfs();
         auto rules=offer.rules(db->events);
-        if(offer.online)offer.online->prepare(rules);
+        if(offer.online)rules.behavior.reset(),offer.online->prepare(rules);
         const auto base="crs/"+offer.track;
         riders.clear();
         list.clear();
@@ -613,7 +696,7 @@ class Race final:public TrackScreen {
             auto& eq=equipment.at(list.size());
             eq=offer.online?offer.online->seats.at(list.size()).bike.equipment:
                 offer.equipment(*app.db(),db->events,info.label,list.size(),offer.demo);
-            b.equip(race->rules.race_spec(bike_spec(*app.db(),eq)),car);
+            b.equip(race->rules.race_spec(bike_spec(*app.db(),eq),list.size()),car);
             if(int(list.size())>=rules.players)b.start.manual=manual;
             Outfit gear=offer.gear;
             if(!list.empty()) {
@@ -642,7 +725,9 @@ class Race final:public TrackScreen {
                 if(offer.grid.empty() && offer.opponents>0) {
                     for(auto i:db->opponents(db->bike(offer.model),offer.opponents))offer.grid.push_back(db->bikes[i].model);
                 }
-                for(const auto& model:offer.grid)if(list.size()<4)add(model,false);
+                if(offer.grid.size()>(rules.behavior?RidePlan::max_opponents:3))
+                    throw FormatError("Too many riders for this race");
+                for(const auto& model:offer.grid)add(model,false);
             }
         }
         if(!offer.event.empty() && int(list.size())!=db->events.event(offer.event).data.grid)
@@ -1244,6 +1329,7 @@ class Race final:public TrackScreen {
         if(sound && opening.total && frame==opening.total+1)sound->count(0);
         if(playback) {
             if(!playback->tick())return leave(replay_quit);
+            sample_overlay();
             if(!playback->quiet())board_sounds();
             // Replay has a display but no live result movie. Event 5
             // reaches 3555B0 once on the finish tick, even if recorded
@@ -1265,6 +1351,7 @@ class Race final:public TrackScreen {
         if(network) {
             network->session.step(pads[0],network->manual);
             refresh();
+            sample_overlay();
             mix();
             if(!network->menu())controls[0].feedback.step(tt::input::bike_feel(race->field,seat(0)),1.f/60);
             return;
@@ -1273,6 +1360,7 @@ class Race final:public TrackScreen {
         const bool warned=race->timer.warning();
         if(recording)recording->record(*race,{pads,std::exchange(rejoined,gt3r::u8(0))});
         else race->tick(std::span(pads).first(players()));
+        sample_overlay();
         board_sounds();
         const auto& e=race->entries.front();
         const bool crossing=!running && e.on_clock;
@@ -1539,7 +1627,11 @@ class Race final:public TrackScreen {
         }
         const bool on_course=stage!=Stage::Finished || (results && results->is_test()?!results->has_movie():end_time<1);
         if(visible && on_course && (!editor || editor->hidden())) {
-            hud.draw(ui,*race,offer,target,frame,count,camera,playback.get(),*list[target],*list[0],split && side_by_side());
+            hud.draw(ui,*race,offer,target,frame,count,camera,playback.get(),*list[target],*list[0],split && side_by_side(),
+                     playing() && !split && overlay_view()
+                         ? &host.overlays : nullptr,network.get());
+            if(playing() && overlay_view() && !network && shots() && host.overlays.director())
+                if(auto cut=host.overlays.take_cut();cut.id)shots()->direct(cut.id-1,cut.camera);
             if(network && !count)network->draw(ui,pose.view,proj,r);
         }
     }
@@ -1624,7 +1716,7 @@ public:
         draw(ui,0,rect,!offer.school_preview);
     }
     void prepare_run(const Ride& next) override {
-        if(offer.school_preview) {
+        if(offer.school_preview || next.behavior!=offer.behavior) {
             // 1143D8 restarts the guide in the foreground. A scored
             // start instead needs the player's own suit, form, controls
             // and dimensions. Keep the course and rebuild its entry.
@@ -1640,7 +1732,7 @@ public:
             const auto& bike=*list[i];
             auto& eq=equipment[i];
             eq=next.equipment(*host.db(),db->events,bike.label,i,next.demo);
-            race->field.bikes[i].equip(race->rules.race_spec(bike_spec(*host.db(),eq)),required(*host.vfs(),"car/open/"+bike.model));
+            race->field.bikes[i].equip(race->rules.race_spec(bike_spec(*host.db(),eq),i),required(*host.vfs(),"car/open/"+bike.model));
         }
         offer=next;
         refresh_controls(true);

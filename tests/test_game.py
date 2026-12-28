@@ -6,10 +6,12 @@ Uses the ordinary pad input, renderer and filesystem. No savestate, injected men
 actions, extracted artwork or pre-existing profile is required.
 """
 import configparser
+import hashlib
 import json
 import os
 import re
 from pathlib import Path
+from shutil import copytree
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
@@ -1941,6 +1943,144 @@ class GameTest(GameHarness, unittest.TestCase):
                             (self.data / "host_scrolled.png").read_bytes())
         self.assertIn("course = tt_laguna", (self.data / "config.ini").read_text())
 
+    def test_optional_sprint_and_broadcast(self):
+        # Use the same folders a player installs. A preset in the library never
+        # changes an ordinary ride, and an installed Lua script starts disabled.
+        examples = ROOT / "engine/gt3r/examples/mods"
+        for name in ("stints_gt4", "tt_sprint", "tv_timing"):
+            copytree(examples / name, self.data / "mods" / name)
+        normal = self.run_game("ordinary", "wait40,start,wait190", "TT ride tt_tsukuba ttsu0020 slots=4",
+                               screen="eventcreator", trace_input=True)
+        self.assertNotIn("TT event Tsukuba Sprint:", normal)
+        self.assertNotIn("Mod event am_x_stints_gt4_cup", normal)
+        self.assertNotIn("Starting Lua overlay", normal)
+
+        # The first HUD draw after the countdown must see the selected grid.
+        # The test profile approves only this script.
+        script = b"""local first = true
+function on_hud(f)
+    assert(not f.online and not f.can_direct and f.total_laps == 2)
+    local grid = f.standings
+    assert(#grid == 4)
+    if first then
+        first = false
+        assert(grid[1].id == 2 and grid[1].driver == "Morgan" and grid[1].ballast_kg == 10)
+        assert(grid[2].id == 3 and grid[2].driver == "Aki")
+        assert(grid[3].id == 1 and grid[3].player and grid[3].position == 3)
+        assert(grid[4].id == 4 and grid[4].driver == "Jules" and grid[4].class == "Open")
+    end
+end
+"""
+        self.approve_grid_check(script)
+        chosen = self.run_game("sprint", "wait40,right,wait24,start,wait520",
+                               "TT event Tsukuba Sprint: tt_tsukuba, 2 laps, 3 opponents",
+                               "TT rules laps=2 standing=1", "Starting Lua overlay 'check_grid'",
+                               screen="eventcreator", trace_input=True)
+        self.assertNotIn("Starting Lua overlay 'tv_timing'", chosen)
+        self.assertNotIn("Overlay check_grid stopped", chosen)
+        self.assertFalse((self.data / "race-results.json").exists())
+
+    def approve_grid_check(self, script):
+        mod = self.data / "mods" / "check_grid"
+        mod.mkdir()
+        (mod / "mod.ini").write_text("[mod]\nname = Grid check\n[extension]\napi = 2\ntype = hud\n")
+        (mod / "main.lua").write_bytes(script)
+        digest = hashlib.sha256(b"hud2:00:" + hashlib.sha256(script).hexdigest().encode()).hexdigest()
+        with (self.data / "config.ini").open("a") as config:
+            config.write(f"\n[overlay.SCUS-97502.check_grid]\napproved = {digest}\n")
+
+    def test_optional_trophy_grid(self):
+        source = ROOT / "engine/gt3r/examples/mods/tt_trophy"
+        copytree(source, self.data / "mods/tt_trophy")
+        self.approve_grid_check(b"""local first = true
+function on_hud(f)
+    assert(not f.online and f.total_laps == 2 and f.time_limit == 0)
+    local grid = f.standings
+    assert(#grid == 6)
+    if first then
+        first = false
+        assert(grid[3].player and grid[3].id == 1)
+        assert(grid[5].id == 5 and grid[5].driver == "Robin" and grid[5].label == grid[1].label)
+        assert(grid[6].id == 6 and grid[6].driver == "Leo" and grid[6].label == grid[2].label)
+        assert(grid[6].ballast_kg == 5 and grid[6].class == "Open")
+        assert(#grid[3].tires == 2)
+    end
+end
+""")
+        log = self.run_game("trophy", "wait40,right,wait24,start,wait580",
+                            "TT event Club Trophy: tt_tsukuba, 2 laps, 5 opponents",
+                            "TT ride tt_tsukuba ttsu0020 slots=6", "Starting Lua overlay 'check_grid'",
+                            screen="eventcreator")
+        self.assertNotIn("Overlay check_grid stopped", log)
+
+    def test_timed_event_suspends_with_the_drawn_grid(self):
+        mod = self.data / "mods/draw"
+        (mod / "events").mkdir(parents=True)
+        (mod / "mod.ini").write_text("[mod]\nname = Draw test\n")
+        (mod / "events/race.ini").write_text(
+            "[event]\ngame = tt\ntitle = Timed field\n[field]\nopponents = ttya0030, ttka0017\n"
+            "[race1]\ncourse = tt_tsukuba\ncars = 5\ngrid = drawn\ntime_limit = 5\n"
+            "start = standing\nplace = 1\ntire_wear = off\ncatch_up = on\n")
+        self.approve_grid_check(b"""function on_hud(f)
+    assert(f.total_laps == 0 and f.time_limit == 300 and #f.standings == 6)
+    for _, bike in ipairs(f.standings) do assert(bike.tires == nil) end
+end
+""")
+        log = self.run_game("host_drawn_save", "wait40,right,wait24,start,wait80,gas=1,wait640,gas=0,wait30," +
+                            self.SUSPEND + "left,cross,wait55", "TT event Timed field: tt_tsukuba, 5 minutes, 5 opponents",
+                            "TT suspended tt_tsukuba", "Starting Lua overlay 'check_grid'", screen="eventcreator")
+        resumed = self.run_game("drawn_resume", self.RESUME + "start,wait50",
+                                "TT resumed tt_tsukuba", "Starting Lua overlay 'check_grid'", screen="hub")
+        self.assertNotIn("Overlay check_grid stopped", log + resumed)
+        entries = r"TT entry race slot=\d bike=\w+ paint=\d+"
+        grid = re.findall(entries, log)
+        self.assertEqual(len(grid), 6)
+        self.assertEqual(grid, re.findall(entries, resumed))
+
+    def test_incompatible_tt_events_leave_the_ordinary_creator_alone(self):
+        mod = self.data / "mods/bad"
+        (mod / "events").mkdir(parents=True)
+        (mod / "mod.ini").write_text("[mod]\nname = Invalid events\n")
+        intro = ("[event]\ngame = tt\ntitle = Invalid\nchampionship = yes\n[field]\nopponents = ttya0030\n"
+                 "[race1]\ncourse = tt_tsukuba\nlaps = 2\n")
+        (mod / "events/stops.ini").write_text(intro + "[race1.rules]\nmandatory_stops = 1\n")
+        (mod / "events/cap.ini").write_text(intro + "cars = 6\n")
+        (mod / "events/changed.ini").write_text(intro + "[race2]\ncourse = tt_laguna\ncars = 2\n")
+        log = self.run_game("incompatible", "wait40,start,wait170", "TT has no refuelling or service stops",
+                            "TT supports up to five opponents", "Keep the championship field size fixed",
+                            "TT ride tt_tsukuba ttsu0020 slots=4", screen="eventcreator")
+        self.assertNotIn("TT event Invalid:", log)
+
+    @unittest.skipUnless(os.environ.get("TTR_GAME_SERIES") == "1", "two complete custom rounds")
+    def test_custom_championship_and_points(self):
+        mod = self.data / "mods/cup"
+        (mod / "events").mkdir(parents=True)
+        (mod / "mod.ini").write_text("[mod]\nname = Trophy\n")
+        (mod / "events/cup.ini").write_text(
+            "[event]\ngame = tt\ntitle = Laguna Trophy\nchampionship = yes\npoints = 21, 13\n"
+            "[entry]\nallowed = honda_ftr223_tri_05\n[field]\nopponents = yamaha_tw225e_05:0\n" +
+            "".join(f"[race{i}]\ncourse = tt_laguna\nlaps = 1\ngrid = listed\nstart = rolling\n"
+                    f"[race{i}.car2]\ndriver = Kate\n" for i in (1, 2)))
+        with (self.data / "config.ini").open("a") as config:
+            config.write("\n[ride]\nmodel = ttho0008\n")
+        (self.data / "gt4r-options.txt").write_text("race_laps = 1\ntire_damage = 2\n")
+        driver = APP.with_name("tt_ride_test" + APP.suffix)
+        ride = subprocess.run([driver, DISC, "duel", "--keys"], capture_output=True,
+                              check=True, text=True, timeout=120).stdout.splitlines()[-1]
+        # The creator releases the rolling field immediately. Start occupies
+        # the first seven simulation frames of the initial throttle input.
+        drive = re.sub(r"wait(\d+),", lambda m: f"start,wait{int(m[1])-7},", ride, count=1)
+        keys = ("wait40,right,wait24," + drive + ",wait565,cross,wait154,cross,wait400,start,wait340," +
+                drive + ",wait515,cross,wait154,cross,wait303,cross,wait225,cross,wait245,cross,wait236,"
+                "start,wait300,shot:host_standings,start,wait60")
+        log = self.run_game("host_trophy", keys, "TT event round 1/2 complete, player points=13 place=2",
+                            "TT event round 2/2 complete, player points=26 place=2",
+                            "TT series points phase=3 row=0 slot=1 before=21 add=21 total=42",
+                            "TT series points phase=3 row=1 slot=0 before=13 add=13 total=26",
+                            screen="eventcreator")
+        self.assertEqual(log.count("TT playback tt_laguna ttho0008 slots=2"), 2)
+        self.assertFalse(list(self.data.rglob("*.ttr")))
+
     def test_landscape_course_picker(self):
         from unittest.mock import patch
         with patch.dict(os.environ, GT4R_WINDOW="1280x720", GT4R_TOUCH="0"):
@@ -2798,6 +2938,7 @@ class RiderFixtureTest(unittest.TestCase):
             self.card.write_text("days = 1\nuslt10001 = 1 3 28066 28066 1\n")
             (self.data / "replays").mkdir()
             (self.data / "replays/first.ttrp").write_bytes(b"ride")
+            return "Sound: count_d at 1.0000\n" * 3 + "Sound: count_s at 1.0000\nTT test board\n"
 
     def setUp(self):
         self.Stub.launches = 0

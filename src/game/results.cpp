@@ -28,8 +28,10 @@ Results::Results(App& app,RaceHud& display,const tt::race::Session& race,const R
         // ResultChampionship::vf2 calls ResultArcade::vf2. Unfinished
         // opponents remain on the same live board in both modes.
         before=ride.series_points;
+        points_by_place=ride.points_by_place;
         first_round=championship && std::all_of(before.begin(),before.end(),[](int v){return v==0;});
-        board.begin(bikes.size(),0,{hud.word("WordOfLap"),hud.word("WordOfLaps"),hud.word("Running")});
+        board.begin(bikes.size(),0,{hud.word("WordOfLap"),hud.word("WordOfLaps"),hud.word("Running")},
+                    ride.event_minutes>0);
         follow(race,bikes);
     }
     const string path=school||challenge?"menu/"+menu_language(*app.db())+"/result_license.strb":"menu/common/result.strb";
@@ -46,7 +48,7 @@ void Results::follow(const tt::race::Session& race,const std::vector<const Bike*
     for(size_t i=0;i<rows.size();++i) {
         if(!board.take_changed(i))continue;
         const auto& r=board.rows()[i];
-        const int total=championship?before.at(r.car)+tour::Championship::points_for(int(i)+1):0;
+        const int total=championship?before.at(r.car)+tour::Championship::points_for(int(i)+1,points_by_place):0;
         rows[i]={r.car,int(i)+1,total,true,bikes.at(r.car)->short_name,r.time};
     }
 }
@@ -101,7 +103,7 @@ Results::V Results::call(string op,const std::vector<V>& args) {
             for(size_t i=0;i<rows.size();++i) {
                 const auto& row=displayed(i);
                 LOG_INFO("TT series points phase=%d row=%d slot=%d before=%d add=%d total=%d",phase,int(i),
-                         row.bike,before.at(row.bike),tour::Championship::points_for(row.place),row.points);
+                         row.bike,before.at(row.bike),tour::Championship::points_for(row.place,points_by_place),row.points);
             }
         }
         if(op=="GETPOINT") {
@@ -111,7 +113,7 @@ Results::V Results::call(string op,const std::vector<V>& args) {
             // rewrites only +378 (CB_GETTIME), leaving +398 in add order.
             if(!phase)return V::string({});
             return V::string(phase>=2?points(rows[previous_order[i]].points,false):
-                points(tour::Championship::points_for(i+1),true));
+                points(tour::Championship::points_for(i+1,points_by_place),true));
         }
     }
     const int i=args.empty()?-1:int(args.front().to_number());
@@ -127,7 +129,7 @@ Results::V Results::call(string op,const std::vector<V>& args) {
         if(!row)return V::string({});
         if(phase==3)return V::string(points(row->points,false));
         if(phase==2)return V::string(std::to_string(before.at(row->bike))+" +"+
-            points(tour::Championship::points_for(row->place),false));
+            points(tour::Championship::points_for(row->place,points_by_place),false));
         return V::string(row->time);
     }
     if(op=="CB_ENABLEEXIT")return V::number(1);
