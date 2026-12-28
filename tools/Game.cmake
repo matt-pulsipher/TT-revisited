@@ -1,5 +1,25 @@
 # GT4R has already declared its engine, the GT3R UI sources and fonts.
 # Use its app shell with a small, explicit overlay. Never patch a submodule.
+
+if(TTR_CCACHE)
+    # ccache's default checks cannot reuse these upstream precompiled headers.
+    foreach(target SDL3-static SDL3-shared)
+        if(TARGET ${target} AND NOT SDL3_FOUND)
+            set_property(TARGET ${target} PROPERTY DISABLE_PRECOMPILE_HEADERS ON)
+        endif()
+    endforeach()
+    if(TARGET glslang)
+        set_property(TARGET glslang PROPERTY DISABLE_PRECOMPILE_HEADERS ON)
+        # Give ccache the real sources at the parser's relative #line paths.
+        if(CMAKE_GENERATOR MATCHES "^Ninja")
+            foreach(file glslang.y glslang_tab.cpp glslang_tab.cpp.h)
+                configure_file("${glslang_SOURCE_DIR}/glslang/MachineIndependent/${file}"
+                               "${CMAKE_BINARY_DIR}/MachineIndependent/${file}" COPYONLY)
+            endforeach()
+        endif()
+    endif()
+endif()
+
 # Keep Speex diagnostics useful without embedding an absolute checkout path.
 if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU" AND NOT MSVC)
     target_compile_options(speexdec PRIVATE "-ffile-prefix-map=${speex_SOURCE_DIR}=speex")
