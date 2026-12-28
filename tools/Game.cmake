@@ -1,5 +1,25 @@
 # GT4R has already declared its engine, the GT3R UI sources and fonts.
 # Use its app shell with a small, explicit overlay. Never patch a submodule.
+
+if(TTR_CCACHE)
+    # ccache's default checks cannot reuse these upstream precompiled headers.
+    foreach(target SDL3-static SDL3-shared)
+        if(TARGET ${target} AND NOT SDL3_FOUND)
+            set_property(TARGET ${target} PROPERTY DISABLE_PRECOMPILE_HEADERS ON)
+        endif()
+    endforeach()
+    if(TARGET glslang)
+        set_property(TARGET glslang PROPERTY DISABLE_PRECOMPILE_HEADERS ON)
+        # Give ccache the real sources at the parser's relative #line paths.
+        if(CMAKE_GENERATOR MATCHES "^Ninja")
+            foreach(file glslang.y glslang_tab.cpp glslang_tab.cpp.h)
+                configure_file("${glslang_SOURCE_DIR}/glslang/MachineIndependent/${file}"
+                               "${CMAKE_BINARY_DIR}/MachineIndependent/${file}" COPYONLY)
+            endforeach()
+        endif()
+    endif()
+endif()
+
 # Keep Speex diagnostics useful without embedding an absolute checkout path.
 if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU" AND NOT MSVC)
     target_compile_options(speexdec PRIVATE "-ffile-prefix-map=${speex_SOURCE_DIR}=speex")
@@ -136,7 +156,7 @@ list(APPEND tt_core "${tt_lines}/entrant.cpp" "${tt_lines}/course_lines.cpp" "${
 target_include_directories(gt4r_engine BEFORE PUBLIC "${tt_include}")
 set_property(TARGET gt4r_engine PROPERTY SOURCES "${tt_core}")
 set(tt_patched app.h app.cpp presence.h presence.cpp benchmark.cpp menu_movies.cpp app_identity.h app_settings.cpp screen_hub.cpp screen_settings.cpp
-    screen_setup.cpp screen_controls.cpp device_test.cpp screen_saves.cpp screen_save_editor.cpp camera_editor.cpp disc_letters.cpp
+    screen_setup.cpp screen_controls.cpp device_test.cpp screen_saves.h screen_saves.cpp screen_save_editor.cpp camera_editor.cpp disc_letters.cpp
     gpu_context.cpp view3d.cpp menu_cars.h menu_cars.cpp menu_cursor.h menu_pointer.h menu_loading.h menu_advertise.h menu_page_drawer.h menu_slides.h vfs.cpp race_hud.cpp race_hud.h race_photo.cpp replay_script.cpp)
 set(tt_glows lamp_glows.cpp lamp_glows.h)
 foreach(f IN LISTS tt_patched tt_glows)
@@ -274,9 +294,11 @@ string(SUBSTRING "${tt_bindings}" ${tt_first} -1 tt_bindings)
 file(GENERATE OUTPUT "${tt_overlay}/menu_input.cpp"
     CONTENT "#include \"gt4r/app/menu_painter.h\"\n#include \"gt4r/photo/photo_camera.h\"\nnamespace gt4r {\n${tt_bindings}")
 set(tt_sources ${tt_native} ${tt_shared} ${tt_patched} ${tt_ui} "${tt_overlay}/menu_input.cpp")
+# TT builds its own executable and icon. Keep GT4 available as an explicit target.
+set_property(TARGET gt4r gt4r_app_icon PROPERTY EXCLUDE_FROM_ALL TRUE)
 if(ANDROID)
     # The SDL activity loads libmain.so. Keep the unused GT4 app out of that path.
-    set_target_properties(gt4r PROPERTIES OUTPUT_NAME gt4r EXCLUDE_FROM_ALL TRUE)
+    set_target_properties(gt4r PROPERTIES OUTPUT_NAME gt4r)
     add_library(ttr SHARED ${tt_sources})
     set_target_properties(ttr PROPERTIES OUTPUT_NAME main)
 else()
@@ -340,3 +362,14 @@ endif()
 add_executable(tt_online_test "${tt_root}/tests/test_online.cpp" "${tt_root}/src/game/catalog.cpp"
     "${tt_root}/src/game/disc.cpp")
 target_link_libraries(tt_online_test PRIVATE tt_online)
+
+# The disc-free suite and the optional disc checks use the same desktop tools.
+add_custom_target(tt_test_tools DEPENDS
+    ttsurvey ttunpack ttfit ttphysics ttsetup ttdiff tttrace ttground ttsession ttfallcheck
+    ttfloat tt_rig_test tt_physics_test tt_ride_test tt_recovery_test tt_menu_test tt_tour_test
+    tt_audio_test tt_movie_test tt_device_test tt_online_test tt_fall_test tt_rider_joints_test
+    tt_rider_contacts_test tt_rider_constraints_test tt_rider_launch_test
+    tt_rider_writeback_test tt_rider_walls_test tt_rider_velocity_test tt_rider_clip_test
+    tt_rider_grips_test tt_rider_shift_test tt_rider_stride_test tt_rider_feet_test
+    tt_rider_lean_test tt_rider_gaze_test tt_rider_knee_test tt_rider_gesture_test
+    tt_rider_opening_test tt_rider_clearance_test)

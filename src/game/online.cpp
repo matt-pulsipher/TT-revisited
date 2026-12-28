@@ -259,6 +259,7 @@ private:
         host_.course = settings.course;
         host_.laps = laps_;
         host_.ghost_ms = ghost_ms_;
+        host_.hud_overlays = hud_overlays_;
         lobby_.publish(host_, new_round, std::move(settings.course_mod));
     }
     u16 shown_ghost_ms() const override { return net_.is_host() ? ghost_ms_ : net_.settings().ghost_ping_ms; }

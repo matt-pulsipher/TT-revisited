@@ -4,6 +4,7 @@
 #include "tt/rider_pose.h"
 #include <ctime>
 #include <optional>
+#include <span>
 
 namespace tt::tour {
 struct Tune {
@@ -79,7 +80,8 @@ struct Championship {
     std::array<int,4> plates{-1,-1,-1,-1};
     int overall() const;
     int plate_place() const;
-    static int points_for(int place);
+    static int points_for(int place,std::span<const int> scale={});
+    void score(const Finish&,std::span<const int> scale={});
 };
 struct Award {
     int medal=0,overall=0;
