@@ -2448,6 +2448,22 @@ class GameTest(GameHarness, unittest.TestCase):
                       "TT setup slot=0 tires=1/1 grid=0 power=2 weight=-1 speed=0 form=2 bike_kg=117 mass=187.810",
                       "TT controls slot=0 separate=0 auto_tuck=1 rumble=1 manual=1", trace_input=True)
 
+    def test_quick_page_keeps_course(self):
+        # Give up twice in one visit, leave the quick page and choose the
+        # same race again. Only the two visits load the course and bikes.
+        give_up = ("cross,gas=1,wait60,gas=0,start,wait78,down,wait20,cross,"
+                   "wait215,shot:{},")
+        visit = self.laguna_start().removesuffix("cross,")
+        log = self.run_game("kept", visit + give_up.format("first") + give_up.format("second") +
+                            "triangle,wait200,shot:courses,cross,wait100,cross,wait110,cross,wait45,"
+                            "cross,wait55,cross,wait55,cross,wait160,shot:reopened",
+                            "TT command COMMAND_EXIT")
+        rides = re.findall(r"Course tt_laguna: \d+ scenery|TT riders loaded=\d+ kept=\d+", log)
+        load, keep = [rides[0], "TT riders loaded=2 kept=0"], ["TT riders loaded=0 kept=2"]
+        self.assertIn("scenery", rides[0])
+        self.assertEqual(rides, load + keep + keep + load)
+        self.assertEqual((self.data / "first.png").read_bytes(), (self.data / "second.png").read_bytes())
+
     def test_promoted_ghost(self):
         saved = self.stage_replay("promoted.ttrp")
         data = saved.read_bytes()

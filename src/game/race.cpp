@@ -13,6 +13,7 @@
 #include "game/results.h"
 #include "game/license_finish.h"
 #include "game/visual.h"
+#include "game/ride_parts.h"
 #include "render/detail_plan.h"
 #include "game/track_view.h"
 #include "game/playback.h"
@@ -186,7 +187,10 @@ class Race final:public TrackScreen {
     App& host;
     Library db;
     Ride offer;
-    std::unique_ptr<CourseScene> scene;
+    std::shared_ptr<RideParts> next_ride; // the menu's, for its next ride
+    RideParts parts;
+    std::unique_ptr<CourseScene>& scene=parts.scene;
+    std::vector<std::unique_ptr<BikeVisual>>& riders=parts.riders;
     std::unique_ptr<Session> race;
     LicenseFinish school;
     std::unique_ptr<OnlineRide> network;
@@ -284,7 +288,6 @@ class Race final:public TrackScreen {
         offer.replay=recording;
         restart();
     }
-    std::vector<std::unique_ptr<BikeVisual>> riders;
     RaceEffects effects;
     std::array<std::unique_ptr<render::View3D>,2> views;
     render::DetailPlan detail_plan;
@@ -597,7 +600,11 @@ class Race final:public TrackScreen {
         auto rules=offer.rules(db->events);
         if(offer.online)offer.online->prepare(rules);
         const auto base="crs/"+offer.track;
-        riders.clear();
+        // School's scored start usually has the rider of its preview.
+        RideParts before;
+        before.mounts.swap(parts.mounts);
+        before.riders.swap(riders);
+        size_t kept=0;
         list.clear();
         paint.clear();
         race=std::make_unique<Session>(scene->road(),scene->section(course::kSlotRunway),required(vfs,base+".ad"),rules);
@@ -627,8 +634,13 @@ class Race final:public TrackScreen {
             b.start.form=gear.form;
             const auto color=eq.b(0x18);
             const auto number=eq.b(NumberPlate);
-            riders.emplace_back(std::make_unique<BikeVisual>(gpu,vfs,gear,car,pat?ByteSpan(*pat):ByteSpan{},color,host.per_pixel_reflections(),scene.get(),false,
-                number==0xff?-1:int(number),rules.tandem));
+            const RideParts::Mount made(info.model,gear,color,number==0xff?-1:int(number),rules.tandem,host.per_pixel_reflections());
+            auto rider=before.take(list.size(),made);
+            if(rider)++kept;
+            else rider=std::make_unique<BikeVisual>(gpu,vfs,gear,car,pat?ByteSpan(*pat):ByteSpan{},made.paint,made.reflections,scene.get(),false,
+                                                    made.number,made.tandem);
+            riders.push_back(std::move(rider));
+            parts.mounts.push_back(made);
             mounts.push_back({riders.back()->model.rig,riders.back()->human.dimensions(),gear.height});
             list.push_back(&info);
             paint.push_back(color);
@@ -648,6 +660,7 @@ class Race final:public TrackScreen {
         if(!offer.event.empty() && int(list.size())!=db->events.event(offer.event).data.grid)
             throw FormatError("Incorrect number of riders for this race");
         race->seats(std::move(mounts),fall::recovery_clip(required(vfs,"pit/getupTEST")));
+        if(trace_ui())LOG_INFO("TT riders loaded=%zu kept=%zu",list.size()-kept,kept);
     }
     void start(App& app) {
         app.begin_race_load(offer.track);
@@ -657,9 +670,17 @@ class Race final:public TrackScreen {
         const std::string base="crs/"+offer.track;
         const auto& track=db->tracks[db->track(offer.track)];
         title=track.name;
-        auto bytes=required(vfs,base);
-        const auto rules=offer.rules(db->events);
-        scene=std::make_unique<CourseScene>(gpu,bytes,offer.track,rules.section);
+        const RideParts::Place place{offer.track,offer.rules(db->events).section};
+        auto source=RideParts::Source::of(app);
+        if(next_ride)parts=std::exchange(*next_ride,{});
+        // An event's line would replace the one a GTRW course has of its own.
+        if(scene && parts.source==source && parts.place==place && !scene->road().gtrw)scene->begin_again();
+        else {
+            parts={};
+            scene=std::make_unique<CourseScene>(gpu,required(vfs,base),offer.track,place.section);
+            parts.source=std::move(source);
+            parts.place=place;
+        }
         track_view=std::make_unique<TrackView>(app,*scene,offer.track);
         effects.load(gpu,*scene,offer.split());
         const auto shots=scene->section(48);
@@ -1563,8 +1584,8 @@ class Race final:public TrackScreen {
         else c.feedback.frame(app.input(),0,c.output,dt);
     }
 public:
-    Race(App& app,Ride options,std::unique_ptr<SuspendedRace> saved={}):
-        host(app),db(library(app)),offer(std::move(options)),restoring(std::move(saved)) {
+    Race(App& app,Ride options,std::unique_ptr<SuspendedRace> saved={},std::shared_ptr<RideParts> menu={}):
+        host(app),db(library(app)),offer(std::move(options)),next_ride(std::move(menu)),restoring(std::move(saved)) {
         if(!app.gpu())throw FormatError("Riding requires a graphics device");
         if(!offer.game) {
             // No parent menu (direct launch, camera editor).
@@ -1662,7 +1683,10 @@ public:
         editor->begin();
         stage=Stage::Ride;
     }
-    ~Race() override {quiet();}
+    ~Race() override {
+        quiet();
+        if(next_ride)*next_ride=std::move(parts);
+    }
     bool presence(App&, gt4r::net::PresenceText& t) override {
         const size_t local = size_t(seat(0));
         if (!race || local >= race->entries.size() || local >= list.size()) return false;
@@ -2009,7 +2033,9 @@ ScreenPtr resume_race(App& app) {
     return std::make_unique<Race>(app,std::move(offer),std::move(saved));
 }
 
-std::unique_ptr<TrackScreen> ride(App& app,Ride offer){return std::make_unique<Race>(app,std::move(offer));}
+std::unique_ptr<TrackScreen> ride(App& app,Ride offer,std::shared_ptr<RideParts> parts) {
+    return std::make_unique<Race>(app,std::move(offer),nullptr,std::move(parts));
+}
 } // namespace tt::game
 
 namespace gt4r {

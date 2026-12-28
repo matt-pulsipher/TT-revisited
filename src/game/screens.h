@@ -16,6 +16,7 @@ void online_settings(App&, PageRows&);
 bool trace_ui();
 ScreenPtr setup(App& app, Ride offer, bool custom = false);
 ScreenPtr quick_ride(App& app, const Bike& bike, int paint);
+struct RideParts;
 // A race is built once for the course's scenic shots and reused on Start.
 class TrackScreen : public Screen {
 public:
@@ -24,7 +25,8 @@ public:
     virtual void preload_ghost(std::shared_ptr<const RideLog>) = 0;
     virtual void prepare_run(const Ride&) = 0;
 };
-std::unique_ptr<TrackScreen> ride(App& app, Ride offer);
+// With `parts`, the ride takes what the last one of the same visit left there, and leaves its own when it closes.
+std::unique_ptr<TrackScreen> ride(App& app, Ride offer, std::shared_ptr<RideParts> parts = {});
 ScreenPtr top(App& app);
 ScreenPtr career(App& app);
 ScreenPtr new_rider(App& app);
