@@ -2938,6 +2938,7 @@ class RiderFixtureTest(unittest.TestCase):
             self.card.write_text("days = 1\nuslt10001 = 1 3 28066 28066 1\n")
             (self.data / "replays").mkdir()
             (self.data / "replays/first.ttrp").write_bytes(b"ride")
+            return "Sound: count_d at 1.0000\n" * 3 + "Sound: count_s at 1.0000\nTT test board\n"
 
     def setUp(self):
         self.Stub.launches = 0
