@@ -3,6 +3,7 @@
 #include "gt4r/menu/game.h"
 #include "tt/rider_pose.h"
 #include <ctime>
+#include <optional>
 #include <span>
 
 namespace tt::tour {
@@ -172,12 +173,16 @@ class Saves {
     void pin_selection();
     std::string copy(const std::string& bytes);
     std::string backup(const std::string& file,const std::string& original) const;
+    std::vector<Slot> files(bool backups) const;
     std::vector<Slot> scan(bool backups) const;
 public:
     Saves(std::string dir, const Events& events);
     std::vector<Slot> list() const {return scan(false);}
     std::vector<Slot> backups() const {return scan(true);}
     std::string current() const;
+    // The rider that list() marks active, without decoding the others.
+    // Empty with no rider, or when the selected file cannot be read.
+    std::optional<Progress> active_rider() const;
     std::string add(const Progress& p);
     void select(const std::string& file);
     Progress load(const std::string& file) const;

@@ -1663,8 +1663,8 @@
 -                    home_.items.front().note = player;
 -                }
 +                const auto library = tt::game::library(app);
-+                for (const auto& rider : tt::tour::Saves(app.games_dir(), library->events).list())
-+                    if (rider.active && rider.good) player = rider.name;
++                if (const auto rider = tt::tour::Saves(app.games_dir(), library->events).active_rider())
++                    player = rider->name;
              } catch (const std::exception& e) {
                  LOG_WARN("Current save: %s", e.what());
              }
