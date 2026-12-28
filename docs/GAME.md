@@ -122,14 +122,14 @@ These switches start off. Only turn them on if you trust the author. If the mod�
 permissions change, review it again. A pack’s bikes or events can stay enabled separately.
 Split screen keeps the original display. Online rides follow the host’s
 [race display rule](ONLINE.md#set-up-the-race).
-See the [shared overlay guide](https://github.com/matt-pulsipher/GT3-revisited/blob/203f3c7a57f69d5d6fb75472690244cd5c6fcd9a/docs/OVERLAYS.md).
+See the [shared overlay guide](https://github.com/matt-pulsipher/GT3-revisited/blob/1109fd379fde3a1e4d9147e7d4deb9c897d5d319/docs/OVERLAYS.md).
 
 ### Offline events
 
 Install and enable a TT event mod in **Settings → Mods**. Open **Event creator**, choose the event
 and select **Ride**. The Event row only appears when compatible presets are installed. Choose
 **Custom** to return to the ordinary editor. *Tsukuba Sprint* demonstrates a fixed grid and
-per-rider settings. The [event guide](https://github.com/matt-pulsipher/GT3-revisited/blob/203f3c7a57f69d5d6fb75472690244cd5c6fcd9a/docs/EVENT_RULES.md) covers
+per-rider settings. The [event guide](https://github.com/matt-pulsipher/GT3-revisited/blob/1109fd379fde3a1e4d9147e7d4deb9c897d5d319/docs/EVENT_RULES.md) covers
 time penalties, ballast and computer rider settings, including adjustments by corner.
 TT has no service stops, rider changes or refueling. Presets leave online rides and the career alone.
 

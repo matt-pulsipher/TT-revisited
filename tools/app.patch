@@ -26,15 +26,7 @@
  inline std::string log_file_name(bool previous) { return gt3r::log_file::file_name(previous); }
 --- a/app.h
 +++ b/app.h
-@@ -58,7 +58,6 @@
- using gt3r::Ui;
- namespace colors = gt3r::colors;
-
--namespace campaign { struct Session; struct Resolved; }
- class App;
- namespace net {
- struct PresenceText; // net/presence_text.h
-@@ -150,14 +149,17 @@
+@@ -147,14 +147,17 @@
      // The device test (render/device_test.h; docs/ARCHITECTURE.md "Device test", app/device_test.cpp): Settings > Display's
      // "Performance benchmark" starts a copy of the game that measures a section of a race and writes what each Automatic setting means on
      // this device; a hand-set value always wins.
@@ -54,18 +46,7 @@
      std::string device_test_gpu() const;
      // The result's settings the player chose by hand, which win over it: how many, and using the result's instead.
      int device_test_hand_set() const;
-@@ -218,9 +220,6 @@
-     // Where the open disc's are: that folder, but for a disc whose games would stand in another's place (Gran Turismo 4 Spec II
-     // has the online public test's product code): a folder of its own in it.
-     std::string games_dir() const;
--    campaign::Session& campaigns();
--    const std::shared_ptr<const campaign::Resolved>& playing_campaign() const { return playing_campaign_; }
--    void play_campaign(std::shared_ptr<const campaign::Resolved> campaign);
-     void show_disc_notice();
-     bool save_dir_chosen() const;
-     // Another folder (empty: the data folder again): what the new one does not have of the saves is copied there first. An error
-@@ -233,6 +232,8 @@
-     // The mods folder read again; a mod switched on or off for this disc.
+@@ -228,6 +231,8 @@
      void rescan_mods();
      void set_mod_enabled(const std::string& id, bool on);
 +    SDL_Point menu_model_size(const SDL_FRect& dst) const;
@@ -73,7 +54,8 @@
      // Refresh shader passes and Lua overlays when the disc or its mods change.
      void apply_mod_effects();
      // Counts those: the running menus add the mods' cars installed since they last looked (menu::refresh_mod_cars).
-@@ -403,7 +404,6 @@
+     u32 mods_generation() const { return mods_generation_; }
+@@ -395,7 +400,6 @@
      // (app/device_test.cpp)
      bool device_test_args(const std::vector<std::string>& args);
      void device_test_setup();
@@ -81,16 +63,7 @@
      void device_test_frame(double cpu_ms, double gpu_ms);
      void device_test_scale(double frame_ms, double present_ms); // (the copy's dynamic resolution, in its final passes)
      void poll_device_test();
-@@ -499,8 +499,6 @@
-     std::unique_ptr<gt3r::Vfs> vfs_;
-     race::CourseAhead course_ahead_; // (reads vfs_, builds for gpu_: forgotten before either goes or changes)
-     std::unique_ptr<db::SpecDb> db_;
--    std::shared_ptr<campaign::Session> campaigns_;
--    std::shared_ptr<const campaign::Resolved> playing_campaign_;
-     std::unique_ptr<audio::AppSound> sound_; // (after audio_ and vfs_: gone before them)
-     audio::YourMusic music_;                 // (its measuring reads vfs_: stopped before a disc goes)
-     bool music_access_ = true;
-@@ -554,7 +552,8 @@
+@@ -544,7 +548,8 @@
      int device_test_w_ = 0, device_test_h_ = 0;
      int device_test_x_ = 0, device_test_y_ = 0; // (the game's window's place, with device_test_at_)
      bool device_test_at_ = false;
@@ -1868,6 +1841,28 @@
      int player_ = 0;
      bool to_game_ = false;                  // opened from the game's pages (the Options' controller pages): back goes to them
      std::string first_row_;                 // the row of the section the page was opened at, selected once the rows are there
+--- a/screen_saves.h
++++ b/screen_saves.h
+@@ -1,6 +1,6 @@
+ #pragma once
+
+-#include "gt4r/app/campaign_session.h"
++#include "gt4r/app/app.h"
+ #include "gt4r/menu/earlier_saves.h"
+
+ #include <functional>
+@@ -14,9 +14,8 @@
+ // goes on with).
+ struct SavesHooks {
+     std::function<std::string()> save_now;                  // "" saved, else why not
+-    std::function<std::string(campaign::Launch)> start; // replace the running game on success
+-    std::string active_card;
+-    std::string message;
++    std::function<void(const std::string& card)> load;      // the game started again with this one
++    std::function<void(const std::string& card)> new_game;  // started again with a new one, to be made in this folder
+ };
+ std::unique_ptr<Screen> make_saves_screen(App& app, SavesHooks hooks = {});
+
 --- a/screen_saves.cpp
 +++ b/screen_saves.cpp
 @@ -1,15 +1,13 @@
