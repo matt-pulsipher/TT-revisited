@@ -171,7 +171,10 @@ void Human::draw(Items& items,bool hide_head) {
 }
 
 BikeVisual::BikeVisual(GpuContext& gpu,gt3r::Vfs& vfs,const Outfit& kit,ByteSpan car,ByteSpan colors,int paint,bool frame_alpha,const CourseScene* scene,bool menu,int number,bool tandem):
-    model(painted_bike(vfs,car,colors,paint,0,number,frame_alpha)),human(gpu,vfs,kit,0,menu,shadow_color(scene)),track(scene) {
+    human(gpu,vfs,kit,0,menu,shadow_color(scene)),track(scene) {
+    if(!menu)detail=BikeDetail::read(car);
+    auto levels=painted_levels(vfs,car,colors,paint,0,menu?1:detail.levels(),number,frame_alpha);
+    model=std::move(levels[0]);
     if(tandem) {
         // 36A790..36A7FC selects just the shadow and the complete rear suit.
         Outfit rear;
@@ -196,11 +199,10 @@ BikeVisual::BikeVisual(GpuContext& gpu,gt3r::Vfs& vfs,const Outfit& kit,ByteSpan
         for(int i=0;i<Motorcycle::Count;++i)if(!model.parts[i].meshes.empty())
             pieces[i]=std::make_unique<GpuModel>(gpu,model.parts[i]);
     } else {
-        detail=BikeDetail::read(car);
         BikeDetail::Parts data;
         detail.append(data,model,0);
         for(int lod=1;lod<detail.levels();++lod) {
-            auto level=painted_bike(vfs,car,colors,paint,lod,number,frame_alpha);
+            auto level=std::move(levels[size_t(lod)]);
             if(track)lighting::reflections(level,*track);
             detail.append(data,level,lod);
         }
