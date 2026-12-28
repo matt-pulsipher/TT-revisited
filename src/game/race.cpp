@@ -11,6 +11,7 @@
 #include "gt4r/race/split_battle.h"
 #include "game/opening.h"
 #include "game/results.h"
+#include "game/license_finish.h"
 #include "game/visual.h"
 #include "render/detail_plan.h"
 #include "game/track_view.h"
@@ -187,6 +188,7 @@ class Race final:public TrackScreen {
     Ride offer;
     std::unique_ptr<CourseScene> scene;
     std::unique_ptr<Session> race;
+    LicenseFinish school;
     std::unique_ptr<OnlineRide> network;
     std::unique_ptr<audio::RaceSound> sound;
     gt3r::race::SongSkipHold song_hold_,pause_song_hold_;
@@ -462,6 +464,8 @@ class Race final:public TrackScreen {
         }
     }
     void refresh(bool all=false) {
+        if(!all)school.step(*race,*riders.front());
+        if(school.bike())return;
         for(size_t i=0;i<list.size();++i)riders[i]->update(*race,i,all || race->entries[i].relocated);
         update_views(all);
         if(all)effects.reset(offer.halves());
@@ -567,6 +571,7 @@ class Race final:public TrackScreen {
         save_error.clear();
         prize={};
         opening.begin(offer,db->events,*race);
+        school.begin(host,offer,*race,*scene,riders.front()->model.rig);
         count=opening.total;
         stage=count?Stage::Count:Stage::Ride;
         frame=0;
@@ -731,6 +736,12 @@ class Race final:public TrackScreen {
         const auto* directed=shots();
         shot.target=directed && !preview?directed->target():seat(p);
         const auto& bike=race->field.bikes[shot.target];
+        if(!preview && !photo && school.camera(shot.pose)) {
+            shot.camera=-1;
+            shot.mode=3;
+            shot.course=true;
+            return shot;
+        }
         if(results && results->orbit() && !preview && !photo) {
             const auto ticks=race->field.steps-race->result_step;
             shot.pose=tt::race::TestBoard::camera({bike.state.read()},ticks);
@@ -785,6 +796,11 @@ class Race final:public TrackScreen {
         return shot;
     }
     void board_sounds() {
+        // A rolling start has no countdown. Signal the same handover
+        // that posts START, without restarting the music on the approach.
+        const auto& entry=race->entries.front();
+        if(sound && !opening.total && entry.handover && entry.handover==race->field.steps)
+            sound->start_signal();
         if(!race->rules.challenge)return;
         const auto& board=race->entries.front().board;
         // 351BF8. The normal replay and demo masks omit the time
@@ -879,6 +895,7 @@ class Race final:public TrackScreen {
         }
         const bool test=results && results->is_test();
         if(test) {
+            if(offer.mode==Mode::License && !e.failed)school.result(results->grade()<3);
             if(results->test_exit(test_buttons()))race->timer.fade.start(1);
             if(trace_ui())LOG_INFO("TT test board code=%d grade=%d movie=%d orbit=%d tick=%u",e.test_code,
                 results->grade(),int(results->has_movie()),int(results->orbit()),race->field.steps);
@@ -1305,6 +1322,9 @@ class Race final:public TrackScreen {
             }
         } else if(race->done)finish();
     }
+    const motion::Machine& visible_bike(size_t i)const {
+        return !i && school.bike()?*school.bike():race->field.bikes[i];
+    }
     void draw_bikes(int p,const ViewPose& pose,float aspect,int target,int camera,bool split,bool full) {
         using F=BikeDetail::F;
         using Detail=gt4r::settings::CarDetail;
@@ -1337,7 +1357,7 @@ class Race final:public TrackScreen {
             if(network && network->session.result(int(i)).out)continue;
             auto& rider=*riders[i];
             auto& previous=track_view->last_body.at(i);
-            const auto chosen=rider.add(items,race->field.bikes[i],own?camera:-1,own && pose.body_hidden,
+            const auto chosen=rider.add(items,visible_bike(i),own?camera:-1,own && pose.body_hidden,
                                         frame,lens,false,{project,full && previous?&*previous:nullptr,
                                                        WheelTurn::mode(!split,own),&clip});
             if(full)previous=rider.body_matrix;
@@ -1360,7 +1380,8 @@ class Race final:public TrackScreen {
                 for(size_t k=offsets[i];k<offsets[i+1];++k)if(items[k].lod>0)items[k].lod=0;
             detail_plan.finish(items);
         }
-        if(ghost && show_ghost)ghost->draw(items,race->field.bikes[target],pose,frame,view);
+        school.draw(items);
+        if(!school.bike() && ghost && show_ghost)ghost->draw(items,race->field.bikes[target],pose,frame,view);
     }
     void draw(Ui& ui,int p,SDL_FRect r,bool preview=false,const Exposure* photo=nullptr) {
         const Uint64 setup_start=SDL_GetTicksNS();
@@ -1368,7 +1389,7 @@ class Race final:public TrackScreen {
         const int target=shot.target,camera=shot.camera;
         const auto* custom=shot.custom;
         const bool opening_shot=shot.intro;
-        const auto& b=race->field.bikes[target];
+        const auto& b=visible_bike(target);
         auto& pose=shot.pose;
         if(photo)pose=photo->pose;
         else if(!p && !preview)last_pose=pose;
@@ -1465,7 +1486,7 @@ class Race final:public TrackScreen {
                     options.cinema.lights?options.cinema.lights->size():size_t(0));
             track_view->glare(options,p,r,pose,proj,visible_bikes,pose.body_hidden?target:-1,split);
         }
-        if(!preview)effects.add(items,p,pose,aspect,*scene,photo!=nullptr,host.smaller_smoke(),options);
+        if(!preview && !school.bike())effects.add(items,p,pose,aspect,*scene,photo!=nullptr,host.smaller_smoke(),options);
         const Uint64 draw_start=SDL_GetTicksNS();
         gt3r::hitch::work.setup_ms+=double(draw_start-setup_start)/1e6;
 #if GT3R_XR
@@ -1659,11 +1680,12 @@ public:
         return playing() && !editor && !shoot && !results && !preview_paused &&
                !(playback && playback->paused()) && !(network && network->menu());
     }
-    bool back_is_start() const override {return playing()&&!editor&&!shoot&&!(network && network->menu());}
-    bool touch_nitrous() const override {return playing();}
+    bool back_is_start() const override {return touch_layout()==gt3r::TouchLayout::Driving;}
+    bool touch_nitrous() const override {return touch_layout()==gt3r::TouchLayout::Driving;}
     gt3r::TouchLayout touch_layout() const override {
         if(network && network->menu())return gt3r::TouchLayout::None;
-        return playing()&&!editor&&!shoot?gt3r::TouchLayout::Driving:gt3r::TouchLayout::Menu;
+        // The field keeps running while the results movie owns input.
+        return playing()&&!results&&!editor&&!shoot?gt3r::TouchLayout::Driving:gt3r::TouchLayout::Menu;
     }
     void on_event(App&,const SDL_Event& e)override {
         if(network)return; // focus changes cannot pause a shared race
@@ -1890,6 +1912,7 @@ public:
             ui.fill(0,0,w,h,{0,0,0,255});
             return best_page->render(host,ui);
         }
+        const bool test=stage==Stage::Finished && results && results->is_test();
         if(offer.halves()) {
             gt4r::game_area::set_width(w);
             const float line=h*2/448;
@@ -1907,13 +1930,14 @@ public:
             // on tick 12, with a single fade over both camera views.
             if(playing() && opening.total && frame<17)
                 ui.fill(0,0,w,h,{0,0,0,gt3r::u8(17*std::min(15,17-frame))});
-        } else draw(ui,0,{0,0,w,h});
+        } else draw(ui,0,test?results->test_view(ui):SDL_FRect{0,0,w,h});
+        if(test && school.brightness()<1)
+            ui.fill(0,0,w,h,{0,0,0,gt3r::u8(std::lround(255*(1-school.brightness())))});
         if(save_retry.open())return save_retry.render(ui);
         if(editor)return editor->draw(ui,editor_scene());
         if(playing() && song_shown_>0)draw_song(host,ui,false);
         if(network)return network->overlay(ui,controls[0].names.at(controls[0].camera),title);
         if(playing() && playback && !offer.halves())playback->overlay(ui);
-        const bool test=stage==Stage::Finished && results && results->is_test();
         if(test)results->draw(ui,riders,light);
         if(race->timer.fade.active()) {
             const int black=race->timer.fade.black();

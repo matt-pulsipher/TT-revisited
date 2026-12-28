@@ -935,15 +935,18 @@ class GameTest(GameHarness, unittest.TestCase):
         # starting sequence, stop in the marked box, then save from the quick menu.
         with (self.data / "gt4r-options.txt").open("a") as settings:
             settings.write('display_license_bestline = 1\nunit_velocity = "KMPH"\nunit_power = "KW"\n')
-        self.run_game("lesson", N1_REPLAY,
+        log = self.run_game("lesson", N1_REPLAY,
                       "TT request license lt10001", "TT command COMMAND_START",
                       "TT ride tt_testcourse_500m ttya0013 slots=1 hold=479 ghost=0",
                       "TT result uslt10001 ms=28066 place=1 Gold saved=1",
-                      "TT test board code=2 grade=0 movie=1 orbit=0", "TT test exit retry=0",
+                      "TT test board code=2 grade=0 movie=1 orbit=0", "TT license staff result=1 tick=1926",
+                      "TT test exit retry=0", "Sound: stream bgm/us/tt_license_start.ads",
                       "TT School preview last ride uslt10001 frames=",
                       "TT display slot=0 view=1 metric=1 line=1", "TT command COMMAND_SAVE_GHOST",
                       "LaboModeProject::SaveReplayRoot", "Sound: stream bgm/us/tt_gold.ads",
                       trace_input=True, trace_sound=True)
+        live = log.split("TT test board", 1)[0]
+        self.assertEqual(re.findall(r"Sound: (count_[ds]) at", live), ["count_d"] * 3 + ["count_s"])
         after = self.card.read_text()
         # The save dialog is still inside the test visit. It has not
         # advanced the calendar for the test yet.
@@ -1313,8 +1316,17 @@ class GameTest(GameHarness, unittest.TestCase):
         log = self.run_game("foul", self.start_ftr() + ",wait800,shot:fallen,wait203,shot:choices,"
                             "cross,wait248,shot:retry",
                             "TT test board code=-1 grade=3 movie=1 orbit=1 tick=420",
-                            "TT test exit retry=1 tick=1052 recorded=900")
+                            "TT test exit retry=1 tick=1052 recorded=900", trace_sound=True)
         self.assertEqual(log.count("TT ride tt_mini ttho0008 slots=2 hold=0"), 2)
+        live, retry = log.split("TT test exit retry=1")
+        for attempt in (live, retry):
+            self.assertEqual(re.findall(r"Sound: (count_[ds]) at", attempt), ["count_s"])
+        # The failure movie keeps the bike moving in its left-hand window.
+        for shot in ("fallen", "choices"):
+            image = (self.data / (shot + ".png")).read_bytes()
+            w, h = struct.unpack_from(">II", image, 16)
+            self.assertFalse(has_detail(image, w, h, rect=(100, 10, 540, 105)))
+            self.assertTrue(has_detail(image, w, h, rect=(75, 138, 350, 337)))
         self.assertNotIn("challenge = ", self.card.read_text())
 
     def test_challenge_and_prize(self):
@@ -2215,6 +2227,7 @@ class GameTest(GameHarness, unittest.TestCase):
         start = self.laguna_start()
         cmds = "wait605,start,wait63,shot:paused,r1,wait18,shot:next,l1,wait18,shot:previous,start,wait50"
         log = self.run_game("music", start + cmds, "Sound: stream paused", "Sound: stream on", trace_sound=True)
+        self.assertEqual(re.findall(r"Sound: (count_[ds]) at", log), ["count_s"])
         tracks = [line.split("Sound: stream bgm/us/")[1].split(".ads")[0]
                   for line in log.splitlines() if "Sound: stream bgm/us/tt_race" in line]
         self.assertEqual(tracks, ["tt_race01", "tt_race02", "tt_race01"])
@@ -2226,20 +2239,48 @@ class GameTest(GameHarness, unittest.TestCase):
                       trace_sound=True)
 
     def test_duel_finish(self):
+        from unittest.mock import patch
         (self.data / "gt4r-options.txt").write_text(
             'race_laps = 1\ntire_damage = 2\npenalty_type = "SPEED_LIMITATION"\n'
             'race_display_config = 1\nrace_display_lap = 0\nrace_display_suggested_gear = 0\n')
         driver = APP.with_name("tt_ride_test" + APP.suffix)
         ride = subprocess.run([driver, DISC, "duel", "--keys"], capture_output=True,
                               check=True, text=True, timeout=120).stdout.splitlines()[-1]
-        keys = (self.laguna_start() + "wait9," + ride +
+        start = self.laguna_start().replace("wait55,cross", "wait54,shot:helmet,cross", 1)
+        keys = (start + "wait9," + ride +
                 ",wait565,shot:result,cross,wait305,shot:movie,up,wait121,shot:opponent,"
                 "down,wait117,shot:player,start,wait261")
-        log = self.run_game("duel", keys, "TT Single results first=2 tick=8263",
-                            "TT panels slot=0 place=0.00 times=0.00 event=",
-                            "place=1.00 times=0.00 event=T1   0'35.718 gap=+ 0'02.576",
-                            "event=L1/1   2'14.675 gap=+ 0'04.789",
-                            "TT playback tt_laguna ttho0008 slots=2 hold=0 ghost=0", trace_meters=True)
+        with patch.dict(os.environ, GT4R_TOUCH="1", GT4R_WINDOW="1280x720"):
+            log = self.run_game("duel", keys, "TT Single results first=2 tick=8263",
+                                "TT panels slot=0 place=0.00 times=0.00 event=",
+                                "place=1.00 times=0.00 event=T1   0'35.718 gap=+ 0'02.576",
+                                "event=L1/1   2'14.675 gap=+ 0'04.789",
+                                "TT playback tt_laguna ttho0008 slots=2 hold=0 ghost=0", trace_meters=True)
+
+        def count_color(shot, rect, match):
+            data = (self.data / (shot + ".png")).read_bytes()
+            w, h = struct.unpack_from(">II", data, 16)
+            pixels, stride, channels = png_rows(data, w, h)
+            x0, y0, x1, y1 = rect
+            total = 0
+            for y in range(y0 * h // 480, y1 * h // 480):
+                self.assertEqual(pixels[y * stride], 0, "Expected unfiltered screenshot rows")
+                for x in range(x0 * w // 640, x1 * w // 640):
+                    at = y * stride + 1 + x * channels
+                    total += match(*pixels[at:at + 3])
+            return total
+
+        # The pink Square glyph is inside the captured 4:3 area even on a wide display.
+        for shot in ("title", "helmet", "grid", "result"):
+            self.assertGreater(count_color(shot, (593, 365, 628, 411),
+                                           lambda r, g, b: r > g + 50 and b > g + 35), 40, shot)
+        # Only the second finisher (Honda FTR) has a red frame. A shared
+        # render target used to put the same red bike in both rows.
+        def red_frame(y):
+            return count_color("result", (93, y, 138, y + 20),
+                               lambda r, g, b: r > 50 and r > 1.5 * max(g, b))
+
+        self.assertGreater(red_frame(178), red_frame(138) + 10)
         live, replay = log.split("TT playback", 1)
         self.assertIn("TTQuickArcadeProject::ArcadeRoot", replay)
         self.assertIn("wear=1 tires=00fc08,00fc00", live)
@@ -2654,6 +2695,7 @@ class RegionalGameTest(GameHarness, unittest.TestCase):
                 lesson = region + "lt10001"
                 self.run_game(region + "_lesson", N1_REPLAY, f"region={region} language={language}",
                               f"TT result {lesson} ms={ms} place=1 {medal} saved=1",
+                              "TT license staff result=1",
                               f"TT display slot=0 view=1 metric={int(region != 'us')}",
                               f"TT School preview last ride {lesson} frames=", "TT command COMMAND_SAVE_GHOST",
                               f"Sound: stream bgm/{region}/tt_{medal.lower()}.ads",
