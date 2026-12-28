@@ -13,6 +13,15 @@ Library library(App& app, const std::string& language = {});
 void rescan_courses(App& app);
 void restore_selection(App&,const Catalog&,Ride&);
 void online_settings(App&, PageRows&);
+// The settings screen rebuilds its rows every frame. Keep validated labels
+// for the selected pack until the game reloads its mods.
+class PresetInfo {
+    std::string id;
+    u32 generation = 0;
+    std::vector<std::pair<std::string, std::string>> entries;
+public:
+    void show(App&, PageRows&, const gt3r::ModInfo&);
+};
 bool trace_ui();
 ScreenPtr setup(App& app, Ride offer, bool custom = false);
 ScreenPtr quick_ride(App& app, const Bike& bike, int paint);

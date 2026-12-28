@@ -9,30 +9,31 @@ Install Git, CMake 3.21 or newer and a C++20 compiler. Use the TT project root
 for all commands. TT stages its engine changes in `build/tt-ui` and leaves
 the tracked engine files alone.
 
-## Reusing compilations across local checkouts
+## Cached desktop builds
 
-With Ninja and ccache installed, keep one build directory per checkout and
-let ccache share compiled objects. In each shell, from that checkout's root, run
+For a fresh desktop worktree with Ninja and ccache on your PATH, opt into
+compiler caching when configuring. The normal platform flags still apply.
+If you reached the checkout through a symbolic link such as `/tmp` on macOS,
+run `cd -P .` first. This keeps CMake and ccache on the same physical path.
 
 ```sh
-cd -P .
-export CCACHE_BASEDIR="$PWD" CCACHE_COMPILERCHECK=content
-export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
-if [ "$(uname -s)" = Darwin ]; then
-  export CMAKE_OBJC_COMPILER_LAUNCHER=ccache CMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
-fi
-./tools/configure.sh -G Ninja
-cmake --build build --target ttr -j 4
-ccache -s
+./tools/configure.sh -G Ninja -DTTR_CCACHE=ON
+cmake --build build --target ttr tt_ride_test -j 8
 ```
 
-Use the same toolchain and build options in each checkout. Start with a fresh
-build directory. Use the physical checkout path for both CMake and ccache.
-On macOS a temporary directory may be reachable as both `/var` and
-`/private/var`, and mixing those paths can produce cache misses. The first
-build fills the cache and can be slower. When using ccache the engine
-disables incompatible precompiled headers for fetched SDL and glslang.
-Normal builds keep them.
+Use a recent ccache (tested with 4.14.4). The first build populates the
+cache. A new worktree using the same compiler, options and cache directory
+can reuse unchanged objects from TT and both engines. Every checkout keeps
+its own build directory and generated overlays. Fetching sources, applying
+overlays and linking still run locally.
+
+With caching on, the engine builds the fetched SDL and glslang without
+precompiled headers, because those block reuse of their objects. This makes
+the first build slower. Builds without the option keep them.
+
+Repeat just the build command after a source edit. If an existing build
+uses another generator, keep that generator. To disable the option on a
+configured tree, run `./tools/configure.sh -DTTR_CCACHE=OFF`.
 
 ## macOS
 
