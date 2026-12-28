@@ -2012,7 +2012,11 @@ int main(int argc,char** argv)try{
     else if(name=="challenges")challenge_starts(volume,db,bikes);
     else if(name=="replay")replay(volume,db,bikes);
     else if(name=="parked")parked(volume,db,bikes);
-    else if(name=="bikes")launch(volume,db,bikes);
+    else if(name=="bikes") {
+        // Every motorcycle on the disc, none lost to the model filter above.
+        check(bikes.size()==tt::test::counts(tt::release_for_database(db)).bikes,"Incomplete bike set");
+        launch(volume,db,bikes);
+    }
     else if(name=="school" || tt::tour::license_number(name)>0)school(volume,db,bikes,name);
     else if(name=="all") {
         int errors=0;

@@ -200,6 +200,8 @@ int wheel_particles(Boundary& check,tt::race::Session& session,ByteSpan env) {
             off+=4;
         }
         check.difference("entry",slot,0,slot,cpu.g32(8));
+        // The leaf gate reads each wheel's own ground flag (staged at g+33).
+        check.difference("ground flag",slot,q.wheel,q.ground_flags,cpu.r8(check.race.bike(slot)+0x104+0x720+0x34*q.wheel+0x33));
         ++requests;
     });
     // Isolate the leaf generator's draws from the smoke chain. Still

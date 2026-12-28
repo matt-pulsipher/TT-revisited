@@ -10,7 +10,7 @@ import unittest
 import float_probe as ref
 
 ROOT = Path(__file__).resolve().parents[1]
-HOST = Path(os.environ.get("TTR_FLOAT", ROOT / "build" / "ttfloat"))
+HOST = Path(os.environ.get("TTR_FLOAT", ROOT / "build" / ("ttfloat.exe" if os.name == "nt" else "ttfloat")))
 
 
 class FloatProbe(unittest.TestCase):

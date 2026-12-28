@@ -65,7 +65,7 @@ int contact_cases(const char* path) {
     }
     bool ok=checks.report(std::cout);
     ok=phases.report(std::cout) && ok;
-    unsigned mismatch=0,timed=0,flagged=0,rejected=0,objects=0;
+    unsigned mismatch=0,timed=0,flagged=0,rejected=0,objects=0,compared=0;
     // Check the race and license callbacks directly, also on rear contact,
     // near each integer threshold and during an existing penalty.
     const auto b=race.bike(),f=b+0x104;
@@ -94,12 +94,17 @@ int contact_cases(const char* path) {
         timed+=e.r16(f+0x62a)>1;
         flagged+=e.r8(f+0x64a) && i%13!=0;
         objects+=e.r16(c+0x24114)>i%4;
-        if (e.r8(f+0x4d3)!=z.invalid || e.r16(f+0x62a)!=z.ticks || e.r8(f+0x64a)!=z.flagged ||
-            e.r16(c+0x24114)!=z.objects) {
+        bool wrong=false;
+        const auto compare=[&](int native,int reference){wrong|=native!=reference;++compared;};
+        compare(e.r8(f+0x4d3),z.invalid);
+        compare(e.r16(f+0x62a),z.ticks);
+        compare(e.r8(f+0x64a),z.flagged);
+        compare(e.r16(c+0x24114),z.objects);
+        if (wrong) {
             if (++mismatch<=5) std::cerr<<"TT contact penalty case "<<i<<", kind "<<kind<<", part "<<part<<'\n';
         }
     }
-    std::cout<<"penalty.compared=65536\npenalty.mismatches="<<mismatch<<"\npenalty.timed="<<timed
+    std::cout<<"penalty.compared="<<compared<<"\npenalty.mismatches="<<mismatch<<"\npenalty.timed="<<timed
              <<"\npenalty.flagged="<<flagged<<"\npenalty.invalid="<<rejected<<"\npenalty.objects="<<objects<<'\n';
     ok=ok && !mismatch;
     return ok && checks.pairs && checks.holds?0:1;
