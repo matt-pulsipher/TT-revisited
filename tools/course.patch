@@ -262,13 +262,14 @@
          const float a = roll_.at(std::clamp(float(frames_) / (length_ * 60), 0.0f, 1.0f)) / kDegrees, cs = std::cos(a), sn = std::sin(a);
 --- a/race_flow.h
 +++ b/race_flow.h
-@@ -253,6 +253,9 @@ public:
+@@ -253,6 +253,10 @@ public:
      void finished(const RaceFlow& flow, std::span<const size_t> cars);
      // While the page is up: the running cars' rows from the race's order now.
      void follow(const RaceFlow& flow);
 +    // The motorcycle conductor owns its own timing and ordering.
 +    void finish_at(size_t row, size_t car, s64 ms, int laps_done);
 +    void follow(std::span<const size_t> order);
++    void reset_finishes() { begin(rows_.size(), player_, words_, time_limit_); }
      // The page's question for a row: changed since it last asked (the mark is taken).
      // Every row as changed: the results movie reads them all again (the points pages of a championship).
      void touch();
