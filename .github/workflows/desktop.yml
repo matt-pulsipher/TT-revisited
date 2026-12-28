@@ -78,8 +78,10 @@ jobs:
           args=()
           if [[ "${{ matrix.target }}" == linux-x86_64 ]]; then args+=(--source); fi
           python tools/package.py "${args[@]}"
-          python -m pip install jsonschema==4.25.1
-          python engine/gt3r/tools/check_launcher.py TT --package dist
+          python -m venv build/profile-check
+          if [ "$RUNNER_OS" = Windows ]; then checker=build/profile-check/Scripts/python.exe; else checker=build/profile-check/bin/python; fi
+          "$checker" -m pip install jsonschema==4.25.1
+          "$checker" engine/gt3r/tools/check_launcher.py TT --package dist
       - uses: actions/attest-build-provenance@v2
         if: github.event_name == 'push'
         with:
