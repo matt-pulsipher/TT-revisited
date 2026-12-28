@@ -87,7 +87,7 @@ jobs:
           sudo apt-get install -y ninja-build ccache pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
             libwayland-dev libdecor-0-dev libxkbcommon-dev libegl1-mesa-dev libdrm-dev libgbm-dev \
-            libudev-dev libdbus-1-dev zlib1g-dev
+            libudev-dev libdbus-1-dev zlib1g-dev libcurl4-openssl-dev
       - &mac-tools
         name: Ninja and ccache (macOS)
         if: runner.os == 'macOS'
@@ -128,6 +128,12 @@ jobs:
         with:
           path: .cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
+      - name: Validate launcher profile and game ID
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv build/manifest-env
+          build/manifest-env/bin/python -m pip install jsonschema==4.25.1
+          build/manifest-env/bin/python engine/gt3r/tools/check_launcher.py TT
       - name: Tests without a disc
         run: python -B -m unittest discover -s tests -v
       - name: Offline release tests

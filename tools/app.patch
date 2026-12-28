@@ -9,10 +9,12 @@
 
  #include "gt4r_version.h"
 
-@@ -13,11 +13,11 @@
+@@ -13,12 +13,12 @@
 
  namespace gt4r {
 
+-inline constexpr int kGameBananaGame = 26837;
++inline constexpr int kGameBananaGame = 26838;
 -inline constexpr const char* kAppName = "GT4 Revisited";
 -inline constexpr const char* kAppId = "org.gt4revisited.gt4r";
 +inline constexpr const char* kAppName = "TT Revisited";
@@ -47,7 +49,7 @@
      // The result's settings the player chose by hand, which win over it: how many, and using the result's instead.
      int device_test_hand_set() const;
 @@ -228,6 +231,8 @@
-     void rescan_mods();
+     void rescan_mods(std::vector<gt3r::ModInfo>* scanned = nullptr);
      void set_mod_enabled(const std::string& id, bool on);
      // The active mods' shader passes to the 3D renderer (the engine's render/mod_shaders.h), after the mods change.
 +    SDL_Point menu_model_size(const SDL_FRect& dst) const;
