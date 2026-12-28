@@ -880,6 +880,40 @@ class Race final:public TrackScreen {
         }
         return shot;
     }
+    // Camera mods (docs/OVERLAYS.md in the engine, on_camera): offline single-view rides, watched races and
+    // replays. Only the picture changes: the cameras' own state, the sound and the simulation never see it.
+    bool mod_camera_cut=true;
+    void mod_camera(Shot& shot) {
+        namespace overlay=gt3r::overlay;
+        if(network || offer.halves() || editor || thumbnail || offer.attract || offer.develop || offer.best_shot ||
+           host.device_testing() || size_t(shot.target)>=riders.size() || !host.overlays.camera_active()) {
+            mod_camera_cut=true;
+            return;
+        }
+        // Views by the bike's camera numbers, as on four wheels: 0 the rider's eye, 1 the chase, 6 the
+        // low mount, 20 the high chase.
+        const auto ride=[](int camera){
+            return camera==0?"in_car":camera==1?"chase":camera==6?"roof":camera==20?"high_chase":"other";
+        };
+        const auto& bike=*riders[size_t(shot.target)];
+        overlay::Camera c;
+        c.view=shot.intro?"start":shot.course?(shot.camera>=0?"onboard":"trackside"):shot.custom?"custom":
+               shot.mode==3 || shot.camera<0?"other":ride(shot.camera);
+        c.mode=playback?overlay::Mode::Replay:shots() || offer.demo?overlay::Mode::Watch:overlay::Mode::Drive;
+        c.cut=mod_camera_cut || shot.cut;
+        mod_camera_cut=false;
+        c.time=race->field.steps/60.0;
+        c.eye=shot.pose.eye,c.view_matrix=shot.pose.view,c.fov=shot.pose.fov;
+        c.focus=shot.target+1;
+        c.body=bike.body_matrix;
+        c.box_lo=bike.box_min,c.box_hi=bike.box_max;
+        // The speed along the bike's length (its model's front is at -z).
+        const auto& b=bike.body_matrix;
+        const float speed=race->field.bikes[size_t(shot.target)].state.get(0x5e0);
+        c.velocity=render::normalize({-b.at(0,2),-b.at(1,2),-b.at(2,2)})*speed;
+        overlay::CameraPose out;
+        if(host.overlays.camera(c,out))shot.pose.eye=out.eye,shot.pose.view=out.view,shot.pose.fov=out.fov;
+    }
     void board_sounds() {
         // A rolling start has no countdown. Signal the same handover
         // that posts START, without restarting the music on the approach.
@@ -1481,6 +1515,7 @@ class Race final:public TrackScreen {
         auto& pose=shot.pose;
         if(photo)pose=photo->pose;
         else if(!p && !preview)last_pose=pose;
+        if(!photo && !preview && !p)mod_camera(shot);
         items.clear();
         const bool split=!photo && !preview && offer.halves();
         const auto* lens=photo?photo->lens:nullptr;
@@ -1944,6 +1979,7 @@ public:
             }
             if(playback->frame()!=before) {
                 // A host scrub can move out of the closing second.
+                mod_camera_cut=true; // (a camera mod's view starts again where it lands)
                 race->timer.fade={};
                 race->timer.fade.replay(playback->end()-playback->frame());
                 stage=Stage::Ride;
