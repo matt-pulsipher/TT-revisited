@@ -303,7 +303,7 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
     // player's. Qualifying can put bikes behind the player.
     const size_t player=rules.places.empty()?n-1:size_t(rules.places[0]);
     float offset=float(int(player)-int(place))*spacing;
-    const size_t grid=rules.online || (rules.standing && rules.behavior)?place:i;
+    const size_t grid=rules.online || rules.behavior?place:i;
     if(rules.players>1 || rules.standing) offset=-float(grid)*4;
     float station=rules.start+offset;
     if(rules.line_start && rules.course_start && rules.disqualify && !rules.standing && rules.approach>0) {
@@ -313,7 +313,7 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
         crossings=grid.crossings;
     } else if(i<practice_distances.size())station=rules.start+practice_distances[i];
     else if(rules.pursuit() && i>0)station=rules.position[i];
-    else if(rules.entry_start && i>0 && rules.position[i])station=rules.start+rules.position[i];
+    else if(rules.entry_start && i>0 && i<rules.position.size() && rules.position[i])station=rules.start+rules.position[i];
     else if(!rules.standing && rules.approach>=0) station-=rules.approach;
     else if(!test && !rules.standing) station-=std::min(field.length*.08f,60.f);
     if(rules.standing && !test) station-=6;
@@ -355,7 +355,7 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
     result.heading=at.heading;
     // 2F1428 / 3A48C0. A zero rival byte inherits the player's
     // speed. 30BEE0 converts that integer only once, after selection.
-    const bool rival=i>0 && (rules.pursuit() || (rules.entry_start && rules.position[i]));
+    const bool rival=i>0 && i<rules.position.size() && (rules.pursuit() || (rules.entry_start && rules.position[i]));
     const int kmh=rival && rules.entry_kmh[i]?rules.entry_kmh[i]:rules.speed_kmh;
     if(!rival && rules.standing)result.speed=0;
     else if(!rival && !rules.course_start)result.speed=kmh/3.6f; // legacy local files without course placement
@@ -426,7 +426,7 @@ void Session::move_riders() {
 void Session::begin(bool demo) {
     if(rules.online || rules.players!=1 || rules.trial || rules.disqualify)rules.behavior.reset();
     const auto n=field.bikes.size();
-    if(n<1 || n>size_t(rules.online?kMaxField:4) || rules.players<1 || size_t(rules.players)>n)
+    if(n<1 || n>size_t(rules.online || rules.behavior?kMaxField:4) || rules.players<1 || size_t(rules.players)>n)
         throw FormatError("Invalid motorcycle field");
     if(rules.online && (!rules.standing || rules.players<2 || rules.disqualify || rules.entry_start || rules.trial))
         throw FormatError("Invalid online race rules");
@@ -554,7 +554,7 @@ void Session::begin(bool demo) {
         // Free Run and License use the player's event byte. Practice
         // clears both bytes for the player after setup at 3A2274.
         const bool course_speed=!rules.trial && !rules.disqualify && !rules.entry_start;
-        const int kmh=course_speed?rules.speed_kmh:rules.entry_kmh[i];
+        const int kmh=course_speed || i>=rules.entry_kmh.size()?rules.speed_kmh:rules.entry_kmh[i];
         if(rules.course_start && !(rules.practice && !i))b.start_pace(kmh,F(field.length));
         s.number(0x630,0);
         // 3A2610 seeds Free Practice from entry +117C. Its standings

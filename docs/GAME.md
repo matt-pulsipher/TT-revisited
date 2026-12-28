@@ -116,22 +116,28 @@ into the game. TT can use a newer GT3 revision than the one recorded by GT4.
 Install a ZIP in **Settings → Mods** and open the mod’s page. For *TV Timing* or radar,
 turn on **Show during races**. *Race Director* uses **Allow camera changes** to follow
 riders in offline replays until you take over. *Race Report* uses **Save race results**
-to write a summary of your last offline ride.
+to write a summary of your last offline ride. For *Engine Curve Peaks*, turn on
+**Show on Engine Curve** and open a bike with published figures in **Bike database**.
 
 These switches start off. Only turn them on if you trust the author. If the mod’s code or
 permissions change, review it again. A pack’s bikes or events can stay enabled separately.
 Split screen keeps the original display. Online rides follow the host’s
 [race display rule](ONLINE.md#set-up-the-race).
-See the [shared overlay guide](https://github.com/matt-pulsipher/GT3-revisited/blob/1109fd379fde3a1e4d9147e7d4deb9c897d5d319/docs/OVERLAYS.md).
+See the [shared overlay guide](https://github.com/matt-pulsipher/GT3-revisited/blob/8d3e0683faf668d06ddd86b9bfbebe18a341e4f5/docs/OVERLAYS.md).
 
 ### Offline events
 
 Install and enable a TT event mod in **Settings → Mods**. Open **Event creator**, choose the event
 and select **Ride**. The Event row only appears when compatible presets are installed. Choose
 **Custom** to return to the ordinary editor. *Tsukuba Sprint* demonstrates a fixed grid and
-per-rider settings. The [event guide](https://github.com/matt-pulsipher/GT3-revisited/blob/1109fd379fde3a1e4d9147e7d4deb9c897d5d319/docs/EVENT_RULES.md) covers
-time penalties, ballast and computer rider settings, including adjustments by corner.
-TT has no service stops, rider changes or refueling. Presets leave online rides and the career alone.
+per-rider settings. *Club Trophy* puts six bikes on the grid for a two-round championship.
+Keep the same bike and choose **Next round** after each result. Points carry over while you
+stay in the Event creator. Leaving the championship clears them. Standalone rides can be
+suspended. The normal career, Quick race and online rides keep their own rules.
+
+The [event guide](https://github.com/matt-pulsipher/GT3-revisited/blob/8d3e0683faf668d06ddd86b9bfbebe18a341e4f5/docs/EVENT_RULES.md)
+covers grids, points, timed races, tire wear, time penalties, ballast and computer rider
+settings by field, rider and corner. TT has no service stops, rider changes or refueling.
 
 ### Controls
 

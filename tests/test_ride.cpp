@@ -428,6 +428,21 @@ void starts(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
     for(auto& c:db.courses()) {
         if(!c.label.starts_with("tt_") || !volume.find("crs/"+c.label) || Rules{}.training(c.label))continue;
         Circuit track(volume,c.label);
+        for(bool standing:{false,true}) {
+            Rules r;
+            r.behavior=std::make_shared<const gt3r::rules::Book>();
+            r.standing=standing;
+            r.places={2,0,1,3,5,4};
+            Session g(track.runway,track.section,track.ad,r);
+            for(size_t i=0;i<r.places.size();++i)equip(g,volume,db,bike("aprilia_rsv1000r_factory_05"));
+            g.begin();
+            sane(g);
+            for(size_t i=0;i<r.places.size();++i)
+                check(g.entries[i].place==r.places[i]+1,c.label+(standing?" standing":" rolling")+" custom grid");
+            for(int tick=0;tick<30;++tick)g.tick({});
+            sane(g);
+            ++tested;
+        }
         for(int kind=0;kind<4;++kind) {
             Rules r;
             r.trial=kind<2;
@@ -490,7 +505,7 @@ void starts(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
             ++tested;
         }
     }
-    check(tested==148,"Race start coverage");
+    check(tested==222,"Race start coverage");
     std::cout<<"Circuit starts "<<tested<<" OK\n";
 }
 
@@ -878,7 +893,10 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
                 // An explicitly chosen rider preset, including a standing grid in
                 // which entry order, player position and start order all differ.
                 plan.standing=true;
-                plan.places={2,0,1,3};
+                plan.grid.insert(plan.grid.end(),{"ttya0030","ttho0035"});
+                plan.places={2,0,1,3,5,4};
+                plan.event_minutes=15;
+                plan.event_catch_up=0;
                 string why;
                 plan.behavior=gt3r::rules::read(gt3r::IniDocument::parse(
                     "[rules]\ncontact_s=2\noff_track_s=3\n[car2]\ndriver=Morgan\nballast_kg=10\npenalty_s=5\n"
@@ -1106,6 +1124,8 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
         check(bool(loaded.plan.behavior)==bool(plan.behavior),"Unexpected TT preset");
         if(plan.behavior) {
             const auto saved=loaded.plan.rules(events);
+            check(loaded.plan.entries()==6 && loaded.plan.places==plan.places && saved.laps==0 &&
+                  saved.limit_minutes==15 && saved.pace_mode==0xff && saved.show_wear(),"Recorded TT event grid, clock and wear");
             check(saved.behavior && saved.behavior->driver(1,0)=="Morgan" &&
                   saved.behavior->profile(1,120,0)==gt3r::rules::Driving{95,105,25,60,120} &&
                   saved.behavior->profile(0,120,0)==gt3r::rules::Driving{} &&
@@ -1177,7 +1197,7 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
             // Instant replay starts with the prior bests, including
             // the winning rival's sectors, but a fresh current-lap table.
             auto film=loaded;
-            film.lap_records.resize(5);
+            film.lap_records.resize(race.entries.size()+1);
             auto& win=film.lap_records[0];
             win.elapsed[0]=10537;
             win.elapsed[1]=35067;
@@ -1241,8 +1261,8 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
         invalid(broken);
         if(plan.behavior) {
             gt4r::race::ResultBoard board;
-            board.begin(4,0,{"lap","laps","riding"});
-            for(int i=0;i<4;++i)race.rank.order[i]=i;
+            board.begin(race.entries.size(),0,{"lap","laps","riding"});
+            for(size_t i=0;i<race.entries.size();++i)race.rank.order[i]=int(i);
             auto& a=race.entries[0];
             auto& b=race.entries[1];
             a.finished=true;

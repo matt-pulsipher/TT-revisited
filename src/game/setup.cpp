@@ -6,10 +6,11 @@
 #include "gt4r/app/car_picker.h"
 #include "gt4r/app/course_picker.h"
 #include "base/log.h"
-#include "base/file.h"
-#include "game/data/mod_events.h"
+#include "game/ride_event.h"
+#include "app/menu_table.h"
 #include <algorithm>
 #include <charconv>
+#include <numeric>
 
 namespace tt::game {
 void restore_selection(App& app,const Catalog& db,Ride& ride) {
@@ -38,60 +39,6 @@ void restore_selection(App& app,const Catalog& db,Ride& ride) {
 }
 
 namespace {
-struct Preset {
-    std::string title,course;
-    int laps=0;
-    bool standing=false;
-    std::vector<std::string> grid;
-    std::vector<int> places;
-    gt3r::rules::Options behavior;
-};
-
-// Resolve the entire file before publishing any event. The Mods page and the
-// Event creator use the same validation and the same disc-specific catalog.
-std::vector<Preset> read_presets(const Catalog& db,const gt3r::ModInfo& mod,const std::string& file) {
-    std::vector<Preset> presets;
-    const auto bytes=gt3r::read_host_file(file);
-    if(!bytes || bytes->size()>256*1024)throw FormatError("Cannot read event or file exceeds 256 KiB");
-    const std::string_view text(reinterpret_cast<const char*>(bytes->data()),bytes->size());
-    std::string why;
-    const auto event=gt3r::data::parse_mod_event(text,mod.id,&why);
-    if(!event)throw FormatError(why);
-    if(event->game!="tt")return {};
-    for(size_t index=0;index<event->races.size();++index) {
-        const auto& r=event->races[index];
-        const auto course=db.track(r.course);
-        if(std::find(db.circuits.begin(),db.circuits.end(),course)==db.circuits.end() ||
-           r.section || event->limits.time_limit(index))throw FormatError("Choose a lap race on a TT circuit");
-        if(r.rules) {
-            if(r.rules->refuel_dl_s || r.rules->stops)throw FormatError("TT has no refuelling or service stops");
-            for(const auto& car:r.rules->cars)if(car.change_at)throw FormatError("TT has no rider changes");
-            if(r.rules->source.serialize().size()>48*1024)throw FormatError("Preset exceeds the recording limit");
-        }
-        Preset p;
-        p.title=event->title;
-        if(event->races.size()>1)p.title+=" "+std::to_string(index+1);
-        p.course=r.course;
-        p.laps=r.laps;
-        p.standing=r.start==0;
-        // Even a grid-only preset must be identifiable in a recording.
-        p.behavior=r.rules?r.rules:std::make_shared<const gt3r::rules::Book>();
-        const auto& opponents=r.opponents.empty()?event->field:r.opponents;
-        const int count=r.cars<0?int(opponents.size()):r.cars;
-        if(r.grid!=1 || count>3 || count!=int(opponents.size()) || r.place>count+1)
-            throw FormatError("Use a listed TT grid with up to three opponents");
-        const int player=r.place?r.place-1:count;
-        p.places.push_back(player);
-        for(int i=0;i<count;++i) {
-            const auto& bike=opponents[size_t(i)];
-            p.grid.push_back(db.bikes[db.bike(bike.label)].model);
-            p.places.push_back(i<player?i:i+1);
-        }
-        presets.push_back(std::move(p));
-    }
-    return presets;
-}
-
 class Setup final : public Screen {
     Library db;
     std::shared_ptr<CarCatalog> colors;
@@ -104,9 +51,45 @@ class Setup final : public Screen {
     std::string error;
     std::vector<gt3r::PickerCourse> courses;
     std::vector<std::string> laps;
-    std::vector<Preset> presets;
+    std::vector<RideEvent> presets;
     size_t selection=0;
-    const Preset* preset()const {return selection?&presets[selection-1]:nullptr;}
+    tour::Championship cup;
+    std::vector<int> standings; // entry -> zero-based position on the next grid
+    gt3r::MenuConfirm abandon;
+    const RideEvent* event()const {return selection?&presets[selection-1]:nullptr;}
+    bool complete()const {return event() && cup.round==event()->rounds.size();}
+    const RideRound* preset()const {
+        return event()?&event()->rounds[complete()?cup.round-1:cup.round]:nullptr;
+    }
+    void reset_cup() {
+        cup={};
+        standings.clear();
+        rows.selected=1;
+        error.clear();
+    }
+    void back(App& app) {
+        if(complete())reset_cup();
+        else if(cup.round)abandon.ask("Leave championship?","You will lose the points from this event.","Leave");
+        else app.pop();
+    }
+    tour::Award score(const tour::Finish& result) {
+        // The race submits one settled classification. No progress, reward
+        // or score from this event is ever written to a Tourist Trophy card.
+        cup.score(result,event()->points);
+        ++cup.round;
+        std::vector<size_t> order(cup.points.size());
+        std::iota(order.begin(),order.end(),0);
+        std::sort(order.begin(),order.end(),[&](size_t a,size_t b){
+            if(cup.points[a]!=cup.points[b])return cup.points[a]>cup.points[b];
+            return result.places[a]<result.places[b];
+        });
+        standings.resize(order.size());
+        for(size_t i=0;i<order.size();++i)standings[order[i]]=int(i);
+        rows.selected=0;
+        if(trace_ui())LOG_INFO("TT event round %zu/%zu complete, player points=%d place=%d",
+            cup.round,event()->rounds.size(),cup.points[0],standings[0]+1);
+        return {};
+    }
 
     // TT has no imported GT Mode events. The existing Event creator can run an installed
     // preset explicitly, without changing a Quick race, a career ride or an online grid.
@@ -114,7 +97,7 @@ class Setup final : public Screen {
         if(!custom || !app.vfs())return;
         for(const auto& mod:app.vfs()->mods())if(mod.active())for(const auto& file:mod.events) {
             try {
-                for(auto& preset:read_presets(*db,mod,file))presets.push_back(std::move(preset));
+                for(auto& preset:read_presets(*db,mod,file,gt3r::u32(SDL_GetTicksNS())))presets.push_back(std::move(preset));
             } catch(const std::exception& e) { LOG_WARN("TT event %s: %s",file.c_str(),e.what()); }
         }
     }
@@ -129,6 +112,7 @@ class Setup final : public Screen {
     void choose(App& app, const std::string& model, int paint, int slot) {
         CarPickerOptions opts;
         opts.now = {db->bikes[db->bike(model)].label,paint};
+        if(!slot && event())opts.allowed=[this](const CarCatalog::Car& bike){return event()->accepts(bike.label);};
         opts.title = slot == 0 ? "Your bike" : slot < 0 ? "Player 2" : "Opponent " + std::to_string(slot);
         app.push(make_car_picker(app,colors, std::move(opts), [this,slot](const PickedCar& result) {
             const auto& m = db->bikes[db->bike(result.label)].model;
@@ -148,6 +132,8 @@ class Setup final : public Screen {
         });
     }
     void start(App& app) {
+        if(complete())return reset_cup();
+        error.clear();
         // The host editor may have changed either player since we
         // opened. The event's own laps and transmission take priority.
         auto run=offer;
@@ -155,16 +141,19 @@ class Setup final : public Screen {
         run.laps=offer.laps;
         if(custom)run.arcade_penalty=0;
         if(const auto* p=preset()) {
-            run.track=p->course;
-            run.laps=p->laps;
-            run.grid=p->grid;
-            run.opponents=int(p->grid.size());
-            run.paints={};
-            run.places=p->places;
-            run.standing=p->standing;
-            run.behavior=p->behavior;
-            run.penalty=0;
-            LOG_INFO("TT event %s: %s, %d laps, %d opponents",p->title.c_str(),run.track.c_str(),run.laps,run.opponents);
+            const auto& chosen=*event();
+            if(!chosen.accepts(selected().label))return choose(app,run.model,run.paint,0);
+            p->apply(run);
+            if(chosen.championship) {
+                if(!cup.round)cup.points.assign(run.entries(),0);
+                else run.places=standings;
+                run.championship=true;
+                run.series_points=cup.points;
+                run.points_by_place=chosen.points;
+                run.record=[this](const tour::Finish& finish){return score(finish);};
+            }
+            LOG_INFO("TT event %s: %s, %d %s, %d opponents",chosen.title.c_str(),run.track.c_str(),
+                     p->minutes?p->minutes:p->laps,p->minutes?"minutes":"laps",run.opponents);
         }
         auto race = ride(app,std::move(run));
         app.config().set("ride","model",offer.model);
@@ -177,18 +166,44 @@ class Setup final : public Screen {
         return custom?"Event creator":offer.mode==Mode::TimeTrial?"Time trial":offer.mode==Mode::Duel?"1-on-1":
                offer.split()?"Two-player battle":"Quick race";
     }
+    void show_grid(const RideRound& p) {
+        rows.heading(complete()?"Final standings":cup.round?"Standings and starting grid":"Starting grid");
+        const auto& places=cup.round?standings:p.places;
+        for(int place=0;place<int(places.size());++place) {
+            const size_t i=std::find(places.begin(),places.end(),place)-places.begin();
+            const auto& entry=i?db->bikes[db->bike(p.grid.at(i-1))]:selected();
+            const auto& name=p.behavior->cars.at(i).driver;
+            std::string label=std::to_string(place+1)+(i?"":" (you)");
+            if(cup.round)label+="   "+std::to_string(cup.points[i])+" pt";
+            rows.info(label,name.empty()?entry.short_name:name);
+        }
+    }
     void build(App& app) {
         rows.rows.clear();
         const auto& b = selected();
         const auto* p=preset();
-        rows.action("Ride",db->tracks[db->track(p?p->course:offer.track)].name,"ride",[this,&app]{start(app);});
-        if(!presets.empty()) {
+        if(complete()) {
+            rows.action("Back to events",event()->title,"return",[this]{reset_cup();});
+            rows.info("Event",event()->title);
+            show_grid(*p);
+            return;
+        }
+        const bool eligible=!event() || event()->accepts(b.label);
+        rows.action(!eligible?"Choose bike":cup.round?"Next round":"Ride",db->tracks[db->track(p?p->course:offer.track)].name,
+                    "ride",[this,&app]{start(app);});
+        if(cup.round)rows.info("Event",event()->title);
+        else if(!presets.empty()) {
             std::vector<std::string> names{"Custom"};
             for(const auto& race:presets)names.push_back(race.title);
-            rows.choice("Event",names,selection,[this](size_t i){selection=i;});
+            rows.choice("Event",names,selection,[this](size_t i){selection=i;error.clear();});
         }
         if(p) {
-            rows.info("Laps",std::to_string(p->laps));
+            if(event()->championship)
+                rows.info("Championship","Round "+std::to_string(cup.round+1)+" of "+std::to_string(event()->rounds.size()));
+            rows.info("Course",db->tracks[db->track(p->course)].name);
+            if(p->minutes)rows.info("Time limit",std::to_string(p->minutes)+" min");
+            else rows.info("Laps",std::to_string(p->laps));
+            if(p->wear>=0)rows.info("Tire wear",p->wear?"On":"Off");
             rows.info("Start type",p->standing?"Standing":"Rolling");
         } else {
             auto& course=rows.action("Course",db->tracks[db->track(offer.track)].name,"Courses",[this,&app]{
@@ -209,16 +224,27 @@ class Setup final : public Screen {
             }
         }
         rows.heading(offer.split()?"Player 1":"Rider");
-        auto& bike = rows.action("Bike",b.short_name,"Bikes",[this,&app]{choose(app,offer.model,offer.paint,0);});
-        bike.change = [this](int d) {
-            const auto n = int(db->bikes.size());
-            offer.model=db->bikes[(int(db->bike(offer.model))+d+n)%n].model;
-            offer.paint=0;
-            grid();
-        };
-        std::vector<std::string> names;
-        for(const auto& p:colors->paints(b.label)) names.push_back(p.name);
-        if (names.size() > 1) rows.choice("Color",names,offer.paint,[this](size_t i){offer.paint=int(i);});
+        if(cup.round)rows.info("Bike",b.short_name);
+        else {
+            auto& bike = rows.action("Bike",eligible?b.short_name:"Choose an eligible bike","Bikes",
+                                     [this,&app]{choose(app,offer.model,offer.paint,0);});
+            bike.change = [this](int d) {
+                const auto n = int(db->bikes.size());
+                int i=int(db->bike(offer.model));
+                for(int step=0;step<n;++step) {
+                    i=(i+d+n)%n;
+                    if(!event() || event()->accepts(db->bikes[i].label))break;
+                }
+                offer.model=db->bikes[i].model;
+                offer.paint=0;
+                grid();
+            };
+            if(eligible) {
+                std::vector<std::string> names;
+                for(const auto& paint:colors->paints(b.label))names.push_back(paint.name);
+                if(names.size()>1)rows.choice("Color",names,offer.paint,[this](size_t i){offer.paint=int(i);});
+            }
+        }
         rows.choice("Transmission",{"Automatic","Manual"},offer.manual,[this](size_t i){offer.manual=i!=0;});
         controls(app,0);
         if (offer.split()) {
@@ -228,13 +254,7 @@ class Setup final : public Screen {
             rows.choice("Transmission",{"Automatic","Manual"},offer.manual2,[this](size_t i){offer.manual2=i!=0;});
             controls(app,1);
         } else if(p) {
-            rows.heading("Starting grid");
-            for(int place=0;place<int(p->places.size());++place) {
-                const size_t i=std::find(p->places.begin(),p->places.end(),place)-p->places.begin();
-                const auto& entry=i?db->bikes[db->bike(p->grid[i-1])]:b;
-                const auto& name=p->behavior->cars[i].driver;
-                rows.info(std::to_string(p->places[i]+1)+(i?"":" (you)"),name.empty()?entry.short_name:name);
-            }
+            show_grid(*p);
         } else if (!offer.timed()) {
             rows.heading("Starting grid");
             if(offer.mode != Mode::Duel)
@@ -274,7 +294,11 @@ public:
     }
     void update(App& app,double dt) override {
         scene.advance(dt);
-        if(!rows.choosing() && app.menu().pressed(PadButton::Triangle)) return app.pop();
+        if(abandon.active()) {
+            if(abandon.update(app.menu(),app.pointer()))reset_cup();
+            return;
+        }
+        if(!rows.choosing() && app.menu().pressed(PadButton::Triangle)) return back(app);
         try {
             build(app);
             if(!rows.choosing() && app.menu().pressed(PadButton::Start)) start(app);
@@ -283,7 +307,7 @@ public:
         } catch (const std::exception& e) { error=e.what(); LOG_WARN("Race setup: %s",e.what()); }
     }
     void on_event(App&,const SDL_Event& e) override {
-        if(!rows.choosing() && gt3r::menu_view_event(preview,e)) scene.event(e);
+        if(!abandon.active() && !rows.choosing() && gt3r::menu_view_event(preview,e)) scene.event(e);
     }
     void render(App& app,Ui& ui) override {
         const auto& b=selected();
@@ -309,8 +333,11 @@ public:
                  b.gearbox(),15,p.muted);
         ui.label({x,y+54,w-24,28},b.power_label(options->state()->power_unit())+"      "+
                  std::to_string(b.weight)+" kg",22,p.bright,0,gt3r::FontFace::Title);
-        ui.footer(rows.hint()+(pad?"":"   {Start} Ride")+"   {Triangle} Back");
+        const bool choose_bike=event() && !event()->accepts(b.label);
+        const char* start=complete()?"Return":choose_bike?"Choose bike":"Ride";
+        ui.footer(rows.hint()+(pad?"":std::string("   {Start} ")+start)+"   {Triangle} Back");
         rows.overlay(ui);
+        if(abandon.active())abandon.draw(ui);
     }
 };
 } // namespace
@@ -332,7 +359,8 @@ void PresetInfo::show(App& app, PageRows& rows, const gt3r::ModInfo& mod) {
                 if (!db) db = library(app);
                 const auto presets = read_presets(*db, mod, file);
                 if (presets.empty()) entries.emplace_back(name, "Requires a Tourist Trophy event (game = tt)");
-                for (const auto& p : presets) entries.emplace_back(p.title, "Event creator");
+                for (const auto& p : presets)
+                    entries.emplace_back(p.title, p.championship ? "Event creator (championship)" : "Event creator");
             } catch (const std::exception& e) {
                 entries.emplace_back(name, e.what());
             }

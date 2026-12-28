@@ -20,7 +20,7 @@ using gt4r::course::Runway;
 using gt4r::course::Vec3;
 
 // The traffic, contact, ranking and timing tables all have six seats.
-// Disc events, recordings and split battle keep TT's four-entry limit.
+// Disc events and their recordings keep TT's four-entry limit.
 constexpr int kMaxField = gt4r::sim::collide::kMaxBodies;
 static_assert(kMaxField == motion::Pairs::kCars && kMaxField == 6);
 

@@ -487,6 +487,7 @@ class Race final:public TrackScreen {
         r.length=race->field.length;
         r.elapsed=race->elapsed()*.001;
         r.laps=race->rules.trial?0:race->rules.laps;
+        r.time_limit=race->rules.trial?0:race->rules.limit_minutes*60.;
         r.started=stage!=Stage::Count && !race->clock.await_line;
         r.focus=(shots()?shots()->target():seat(0))+1;
         r.can_direct=!r.online && shots() && shots()->can_direct() && !cameras.records.empty() && host.overlays.director();
@@ -631,7 +632,7 @@ class Race final:public TrackScreen {
                                               race->entries.at(i).place,int(i),list[i]->label.c_str());
             }
         }
-        const bool timed_arcade=!offer.online && !offer.replay && !offer.demo &&
+        const bool timed_arcade=!offer.online && !offer.replay && !offer.demo && !offer.behavior &&
             (offer.mode==Mode::Single || offer.mode==Mode::Duel || offer.mode==Mode::TimeTrial);
         arcade_limit=restoring?restoring->limit:timed_arcade?game.option_int("arcade_time_limit"):0;
         race->timer.arm(arcade_limit);
@@ -724,7 +725,9 @@ class Race final:public TrackScreen {
                 if(offer.grid.empty() && offer.opponents>0) {
                     for(auto i:db->opponents(db->bike(offer.model),offer.opponents))offer.grid.push_back(db->bikes[i].model);
                 }
-                for(const auto& model:offer.grid)if(list.size()<4)add(model,false);
+                if(offer.grid.size()>(rules.behavior?RidePlan::max_opponents:3))
+                    throw FormatError("Too many riders for this race");
+                for(const auto& model:offer.grid)add(model,false);
             }
         }
         if(!offer.event.empty() && int(list.size())!=db->events.event(offer.event).data.grid)

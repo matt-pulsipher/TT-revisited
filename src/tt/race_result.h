@@ -91,7 +91,7 @@ inline void update_results(gt4r::race::ResultBoard& board,const Session& session
             }
         }
     }
-    std::array<size_t,4> order{};
+    std::array<size_t,kMaxField> order{};
     for(size_t row=0;row<session.entries.size();++row) {
         const auto i=order.at(row)=session.rank.order[row];
         const auto& e=session.entries[i];

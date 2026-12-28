@@ -1,4 +1,5 @@
 #include "tt/ride_log.h"
+#include "game/data/mod_event_def.h"
 #include "tt/ghost_lap.h"
 #include "tt/replay_limits.h"
 #include "tt/storage.h"
@@ -86,7 +87,7 @@ gt4r::sim::Equipment RidePlan::equipment(gt4r::db::SpecDb& db,const tour::Events
     // bike substitution. The event preview skips the condition reset.
     if(slot && !preview && (mode==Mode::Practice || mode==Mode::Championship))eq.set_b(0x166,0);
     eq.set_b(0x18,u8(slot?(split()?second_paint:paints.at(slot-1)):paint));
-    eq.set_b(NumberPlate,u8(plates.at(slot)));
+    eq.set_b(NumberPlate,u8(slot<plates.size()?plates[slot]:-1));
     return eq;
 }
 
@@ -175,6 +176,18 @@ tt::race::Rules RidePlan::rules(const tour::Events& events)const {
     if(mode==Mode::Single && event.empty() && !photo) {
         r.behavior=behavior;
         r.places=places;
+        if(behavior && event_minutes) {
+            r.limit_minutes=event_minutes;
+            r.laps=0;
+        }
+        if(behavior && event_catch_up>=0) {
+            // Use TT's existing Off / Weak boost profiles without taking
+            // Battle's driver, penalty, wear or starting distance settings.
+            tt::race::Rules profile;
+            profile.battle(0,event_catch_up,0);
+            r.pace=profile.pace;
+            r.pace_mode=profile.pace_mode;
+        }
     }
     return r;
 }
@@ -357,7 +370,9 @@ RideLog::File RideLog::file(const tour::Events& events,bool ghost)const {
     if(p.class_grip)d.set("run","grip","class");
     if(p.behavior) {
         // Earlier readers must reject the ride rather than simulate its inputs with stock rules.
-        d.set("run","equipment","event-v1");
+        const bool extended=p.event_minutes || p.event_catch_up>=0 || p.entries()>4;
+        d.set("run","equipment",extended?"event-v2":"event-v1");
+        if(extended)d.set("run","event_options",pack(p.event_minutes,p.event_catch_up));
         p.behavior->write(d,"preset.");
     } else if(p.event_setup)d.set("run","equipment","entered");
     if(p.from_garage() && p.garage_condition)d.set("run","condition","garage");
@@ -376,7 +391,9 @@ RideLog::File RideLog::file(const tour::Events& events,bool ghost)const {
         for(int place:p.places)grid+=char('0'+place);
         d.set("run","grid",grid);
     }
-    d.set("run","rules",pack(int(p.mode),p.level,p.penalty,p.signs,p.standing,p.championship,p.line,p.photo));
+    // A recorded custom round plays as a standalone ride. Its grid is
+    // captured above and it never opens or advances a career championship.
+    d.set("run","rules",pack(int(p.mode),p.level,p.penalty,p.signs,p.standing,p.championship && !p.behavior,p.line,p.photo));
     d.set("run","controls",pack(p.manual,p.manual2,p.separate,p.auto_tuck));
     if(p.split())d.set("run","controls2",pack(p.separate2,p.auto_tuck2));
     d.set("run","lap",pack(steps.size(),time,best,first,last));
@@ -436,7 +453,7 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
     const auto* header=f.section(kSetup);
     const auto* pads=f.section(kPads);
     check(f.game=="tt" && header && pads && !header->empty() && header->size()<65536);
-    check(!f.cars.empty() && f.cars.size()<=4 && f.laps>0 && f.laps<=999);
+    check(!f.cars.empty() && f.cars.size()<=tt::race::kMaxField && f.laps>0 && f.laps<=999);
     const auto d=IniDocument::parse({reinterpret_cast<const char*>(header->data()),header->size()});
     if(d.get("run","region").value_or("us")!=book.release.region)
         throw FormatError("This replay belongs to a different Tourist Trophy release.");
@@ -451,7 +468,13 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
     p.line_start=get("placement")=="tt";
     check(get("grip").empty() || get("grip")=="class");
     p.class_grip=get("grip")=="class";
-    if(get("equipment")=="event-v1") {
+    const bool extended=get("equipment")=="event-v2";
+    if(extended) {
+        unpack(get("event_options"),p.event_minutes,p.event_catch_up);
+        check(p.event_minutes>=0 && p.event_minutes<=gt3r::data::kModEventMaxTimeLimit &&
+              p.event_catch_up>=-1 && p.event_catch_up<=1);
+    } else check(f.cars.size()<=4 && get("event_options").empty());
+    if(extended || get("equipment")=="event-v1") {
         std::string why;
         p.behavior=gt3r::rules::read(d,"preset.",why);
         check(why.empty());

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tt/tuning.h"
+#include "tt/bike_traffic.h"
 #include "tt/race_timing.h"
 #include "game/data/event_rules.h"
 #include "gt4r/base/program_random.h"
@@ -18,6 +19,7 @@ enum class Mode { Single, Duel, TimeTrial, Battle, Practice, License, Challenge,
 // simulation. No callback or open project belongs to a stored replay.
 struct RidePlan {
     gt3r::rules::Options behavior; // optional offline Event creator preset
+    int event_minutes=0,event_catch_up=-1; // 0 laps-based, -1 disc pace
     Mode mode=Mode::Single;
     std::string track="tt_tsukuba", model="ttsu0020";
     int paint=0, laps=2, opponents=3;
@@ -60,10 +62,13 @@ struct RidePlan {
     void start_signs(gt4r::ProgramRandom&,gt3r::u32 timer,const RidePlan* recording,bool guide);
     std::string event;
     tour::Gear gear;
-    std::array<std::optional<tour::Gear>,3> rider_gear{};
+    // Number plates belong to TT's four-entry disc events. Custom fields
+    // can use every seat supported by the traffic and collision tables.
+    static constexpr int max_opponents=motion::Pairs::kCars-1;
+    std::array<std::optional<tour::Gear>,max_opponents> rider_gear{};
     tour::Tune tune;
     tour::ArcadeTune arcade;
-    std::array<int,3> paints{};
+    std::array<int,max_opponents> paints{};
     std::array<int,4> plates{-1,-1,-1,-1}; // by entry, independent of grid order
     std::string mode_name()const;
     int submode()const;
