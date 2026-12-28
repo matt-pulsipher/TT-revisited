@@ -315,23 +315,32 @@ public:
 };
 } // namespace
 
-void preset_info(App& app,PageRows& rows,const gt3r::ModInfo& mod) {
-    if(mod.events.empty())return;
-    rows.heading("Events");
-    for(const auto& file:mod.events) {
-        const auto name=file.substr(file.find_last_of("/\\")+1);
-        if(!mod.active()) {
-            rows.info(name,"Inactive");
-            continue;
+void PresetInfo::show(App& app, PageRows& rows, const gt3r::ModInfo& mod) {
+    if (mod.events.empty()) return;
+    if (id != mod.id || generation != app.mods_generation()) {
+        id = mod.id;
+        generation = app.mods_generation();
+        entries.clear();
+        Library db;
+        for (const auto& file : mod.events) {
+            const auto name = file.substr(file.find_last_of("/\\") + 1);
+            if (!mod.active()) {
+                entries.emplace_back(name, "Inactive");
+                continue;
+            }
+            try {
+                if (!db) db = library(app);
+                const auto presets = read_presets(*db, mod, file);
+                if (presets.empty()) entries.emplace_back(name, "Requires a Tourist Trophy event (game = tt)");
+                for (const auto& p : presets) entries.emplace_back(p.title, "Event creator");
+            } catch (const std::exception& e) {
+                entries.emplace_back(name, e.what());
+            }
         }
-        try {
-            const auto presets=read_presets(*library(app),mod,file);
-            if(presets.empty())rows.info(name,"Requires a Tourist Trophy event (game = tt)");
-            for(const auto& p:presets)rows.info(p.title,"Event creator");
-        } catch(const std::exception& e) { rows.info(name,e.what()); }
     }
+    rows.heading("Events");
+    for (const auto& [name, status] : entries) rows.info(name, status);
 }
-
 
 ScreenPtr quick_ride(App& app, const Bike& bike, int paint) {
     return std::make_unique<Setup>(app,Ride{},false,&bike,paint);
