@@ -92,6 +92,10 @@ are resolved on each player's machine.
   with **Use course**. Set laps, boost, tire wear and strict judgment.
   **Ghost bikes** sets the maximum round trip to the host for bike contact.
   A stalled connection also temporarily disables contact.
+- **Race display mods** — Choose before guests ready up. **Off** (the default) keeps them off for everyone.
+  **Player only** allows local instruments and lap timing. **Full** adds opponent data for radar and timing towers.
+  Everyone sees the rule. Each rider must still turn on their own [display mods](GAME.md#race-display-mods).
+  Camera direction, results export and offline event presets stay disabled online.
 - **Bike rules** — Limit the field to street or racing bikes, set a power
   ceiling in PS, or restrict garage entries, tuning and tire compounds.
   With tuning off, allowed tire compounds can still be changed. The lobby

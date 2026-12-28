@@ -337,7 +337,8 @@ void Machine::plan(const DriverFrame& x,unsigned kind) {
     const bool parked=s.bytes[0x487]==8 && !s.bytes[0x4dc];
     if(parked)s.put(0x534,0);
     const RaceDriver frame{b,profile.read(),x.lines,x.elapsed,0,false,event_setup && wear,
-                           x.front,x.rear,0,x.leader_speed,x.leader_contact};
+                           x.front,x.rear,0,x.leader_speed,x.leader_contact,false,
+                           event_driver==gt3r::rules::Driving{}?nullptr:&event_driver,&x.road};
     auto z=parked?idle_driver(frame):decide(frame);
     s.bytes=std::move(z.state);
     d.bytes=std::move(z.driver);

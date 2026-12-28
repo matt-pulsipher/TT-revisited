@@ -320,6 +320,7 @@ void run(gt4r::Disc& image, gt4r::db::SpecDb& db, const tt::game::Catalog& catal
     Rules rules;
     rules.laps = 1;
     if (via) rules.ghost_ms = 20;
+    rules.hud_overlays = via ? net::HudPolicy::Player : net::HudPolicy::Full;
     rules.cpu.resize(2);
     rules.cpu[0].bike.model = "ttho0035";
     rules.cpu[1].bike.model = "ttka0017";
@@ -355,7 +356,7 @@ void run(gt4r::Disc& image, gt4r::db::SpecDb& db, const tt::game::Catalog& catal
     check(host.lobby.bike(1)->choice == b && guest.lobby.bike(0)->choice == a, "bike transfer");
     check(!host.lobby.all_ready(), "unready player");
     check(guest.lobby.rules().cpu == rules.cpu && guest.lobby.rules().wear == 1 &&
-          guest.lobby.rules().boost == 1, "host rules");
+          guest.lobby.rules().boost == 1 && guest.lobby.rules().hud_overlays == rules.hud_overlays, "host rules");
     if (via) check(!guest.session.link(0).direct && guest.session.via_server(), "relay path");
     guest.lobby.ready(true);
     wait([&] { return host.lobby.all_ready(); }, "ready");
@@ -420,6 +421,8 @@ void run(gt4r::Disc& image, gt4r::db::SpecDb& db, const tt::game::Catalog& catal
         check(host.race->digest() == guest.race->digest(), "starting worlds differ");
         wait([&] { return host.race->phase() == Race::Phase::Riding && guest.race->phase() == Race::Phase::Riding; },
              "shared Go");
+        check(host.session.race_hud_policy() == rules.hud_overlays &&
+              guest.session.race_hud_policy() == rules.hud_overlays, "HUD rule changed at race start");
     };
     begin(false);
     Race::Pad pad;

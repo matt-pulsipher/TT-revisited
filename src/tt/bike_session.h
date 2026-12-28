@@ -48,6 +48,7 @@ struct Machine {
     int driver_grip=0; // signed extra grip, only under automatic control
     const BikeRules* rules=&default_rules();
     bool event_setup=true; // pre-event-equipment logs skipped wear on driver targets
+    gt3r::rules::Driving event_driver; // rebuilt each tick for custom offline riders
     const Fields* wear=nullptr; // points to the session's event settings
     Conditions conditions()const;
     Input input() const;
