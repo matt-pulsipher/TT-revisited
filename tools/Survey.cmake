@@ -3,6 +3,17 @@
 if(NOT DEFINED GT3R_DIR)
     get_filename_component(GT3R_DIR "${CMAKE_CURRENT_LIST_DIR}/../engine/gt3r" ABSOLUTE)
 endif()
+# Use the TT root for every compiler, including generated overlays and both engines.
+# Bake the base directory into the build rules so a new shell can reuse the cache.
+option(TTR_CCACHE "Cache local desktop builds across worktrees" OFF)
+if(TTR_CCACHE)
+    find_program(TTR_CCACHE_PROGRAM ccache REQUIRED)
+    get_filename_component(tt_cache_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+    foreach(lang IN ITEMS C CXX OBJC OBJCXX)
+        set(CMAKE_${lang}_COMPILER_LAUNCHER "${TTR_CCACHE_PROGRAM};base_dir=${tt_cache_root}")
+    endforeach()
+endif()
+
 add_executable(ttsurvey "${CMAKE_CURRENT_LIST_DIR}/survey.cpp")
 target_compile_features(ttsurvey PRIVATE cxx_std_20)
 target_include_directories(ttsurvey PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src")
@@ -191,5 +202,9 @@ add_executable(tt_audio_test "${CMAKE_CURRENT_LIST_DIR}/../tests/test_audio.cpp"
 target_link_libraries(tt_audio_test PRIVATE tt_physics)
 add_executable(tt_menu_test "${CMAKE_CURRENT_LIST_DIR}/../tests/test_menu.cpp")
 target_link_libraries(tt_menu_test PRIVATE tt_physics)
+if(MSVC)
+    # This target uses Japanese literals and predates GT4R's /utf-8 directory option.
+    target_compile_options(tt_menu_test PRIVATE /utf-8)
+endif()
 add_executable(tt_device_test "${CMAKE_CURRENT_LIST_DIR}/../tests/test_device.cpp")
 target_link_libraries(tt_device_test PRIVATE tt_physics)
