@@ -1,5 +1,6 @@
 #include "tt/race_session.h"
 #include "tt/race_judge.h"
+#include "tt/step_record.h"
 #include "tt/rider_dimensions.h"
 #include "tt/bike_events.h"
 #include "tt/bike_recovery.h"
@@ -404,15 +405,25 @@ void Session::place_rider(size_t i) {
 // 2F2960 calls 32EF68 once per rider, after motorcycle motion and before
 // the race callbacks. A wall sweep may cause a fall even if both wheels
 // and the bike body missed. Launch starts on the next rider tick.
-void Session::move_riders() {
+void Session::move_riders(motion::StepRecord* record) {
     if(mounts.empty())return;
     const auto edges=fall::walls::runway_edges(field.walls);
     for(size_t i=0;i<mounts.size();++i) {
         auto& bike=field.bikes[i];
         auto& seat=riders[i];
         const auto& model=mounts[i];
-        seat.advance(bike,model.rig,model.skeleton,false,&field,&recovery);
-        seat.check_wall(bike,model.rig,edges);
+        const auto run=[&] {
+            seat.advance(bike,model.rig,model.skeleton,false,&field,&recovery);
+            seat.check_wall(bike,model.rig,edges);
+        };
+        if(record) {
+            motion::StepRecord::Neighbor neighbor{};
+            if(const auto s=bike.state.read();s.byte(0x486)) {
+                const auto other=nearest_bike(field,s.byte(0x460),{s(0x7f0),s(0x7f4),s(0x7f8)});
+                neighbor={other.found,other.position.x.bits,other.position.y.bits,other.position.z.bits};
+            }
+            record->rider(i,bike,seat,neighbor,run);
+        } else run();
         if(rules.tandem) {
             // The second seat uses the driver's updated pose. Only seat
             // zero calls the wall sweep at 32EF68.
@@ -1131,7 +1142,7 @@ bool Session::restore(const Snapshot& s) {
     return true;
 }
 
-void Session::hold(std::span<const PadFrame> frames,int remaining) {
+void Session::hold(std::span<const PadFrame> frames,int remaining,motion::StepRecord* record) {
     if(!rules.standing || done || field.steps || remaining<0)throw FormatError("Invalid start countdown");
     std::array<PadFrame,kMaxField> in{};
     for(size_t i=0;i<field.bikes.size();++i) {
@@ -1146,8 +1157,8 @@ void Session::hold(std::span<const PadFrame> frames,int remaining) {
             bike.driver.byte(0x3f,launch.rising);
         } else if(i<frames.size() && !exercise_demo)in[i]=frames[i];
     }
-    field.tick(std::span(in).first(field.bikes.size()));
-    move_riders();
+    field.tick(std::span(in).first(field.bikes.size()),record);
+    move_riders(record);
     if(rules.pace_mode>=0 && rules.pace_mode<=4) {
         order();
         adjust_pace();
@@ -1156,7 +1167,7 @@ void Session::hold(std::span<const PadFrame> frames,int remaining) {
     ++held_ticks;
 }
 
-void Session::tick(std::span<const PadFrame> frames) {
+void Session::tick(std::span<const PadFrame> frames,motion::StepRecord* record) {
     if(done && !result_step)return;
     // 33C0DC updates the race clock before vf75 runs 2F2140.
     timer.step(field.bikes.front().state.read());
@@ -1185,8 +1196,8 @@ void Session::tick(std::span<const PadFrame> frames) {
         if(i<frames.size() && !e.crashed && !cpu[i]) in[i]=frames[i];
     }
     if(exercise_demo)in[0]=demonstrate();
-    field.tick(std::span(in).first(entries.size()));
-    move_riders();
+    field.tick(std::span(in).first(entries.size()),record);
+    move_riders(record);
     // 2F298C, between the step and the mode's +70 callback.
     if(timer.ticks()==179)for(auto& bike:field.bikes)bike.time_limit(field.lines);
     if(rules.disqualify)track_limits(field.bikes.front().state,rules.challenge);
