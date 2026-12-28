@@ -1,4 +1,5 @@
 #include "game/race_ui.h"
+#include "app/overlay_draw.h"
 #include "online/lobby.h"
 #include "game/playback.h"
 #include "gt4r/app/game_area.h"
@@ -32,7 +33,7 @@ void Instruments::setup(const Ride& ride) {
     picture.v=(ride.replay || ride.demo)?settings.replay_picture:settings.race_picture;
 }
 void Instruments::draw(Ui& ui,const tt::race::Session& race,const Ride& ride,int player,int frame,int count,int camera,
-                       const Playback* playback,const Bike& entry,const Bike& leader,bool side_by_side) {
+                       const Playback* playback,const Bike& entry,const Bike& leader,bool side_by_side,gt3r::overlay::Host* overlays) {
     gt4r::game_area::set_width(ui.width());
     display->set_mph(!metric);
     const auto& e=race.entries.at(player);
@@ -220,6 +221,25 @@ void Instruments::draw(Ui& ui,const tt::race::Session& race,const Ride& ride,int
                      motion::meter_speed(motion::F(h.speed),!metric),h.rpm,h.throttle,h.brake,h.rear_brake,
                      h.air_load,meter.metres,int(h.tires_on),h.tire_rgb[0],h.tire_rgb[1]);
     display->draw(ui,h);
+    if(!overlays || !overlays->active(gt3r::overlay::Hook::Hud) || h.opacity<=0 || e.finished)return;
+    gt3r::overlay::Hud data;
+    data.width=ui.width(),data.height=ui.height(),data.time=h.time;
+    data.speed=h.speed,data.rpm=h.rpm,data.redline=h.red_line;
+    data.gear=h.gear,data.throttle=h.throttle,data.brake=h.brake;
+    data.onboard=h.meter!=0,data.lap=h.lap,data.position=h.place;
+    data.lap_time=h.lap_ms*.001,data.best_lap=h.best_ms*.001;
+    if(race.field.length>0)data.progress=e.station/race.field.length;
+    for(size_t i=0;i<race.entries.size();++i) {
+        const auto& bike=race.field.bikes[i];
+        const auto& state=bike.state;
+        const float sn=std::sin(state.get(0x590)),cs=std::cos(state.get(0x590));
+        // Ground heading, without the bike's lean. The same body extents as bike_traffic.
+        gt3r::overlay::Vehicle v{state.get(0),-state.get(4),-sn,-cs,cs,-sn,
+                                 bike.params.f(8).host(),bike.params.f(0).host()+bike.params.f(4).host()};
+        if(i==size_t(player))data.player=v;
+        else data.opponents.push_back(v);
+    }
+    gt3r::overlay::render(ui,overlays->draw(data),{0,0,1,h.opacity});
 }
 
 bool Instruments::open_pause(App& app,const Ride& ride) {

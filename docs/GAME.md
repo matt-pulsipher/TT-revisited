@@ -111,6 +111,15 @@ For a bug report, open **Settings → Disc & saves → About** or run
 `build/ttr --version`. Both show the TT, GT4 and GT3 revisions compiled
 into the game. TT can use a newer GT3 revision than the one recorded by GT4.
 
+### HUD overlays
+
+Install a Lua overlay ZIP in **Settings → Mods**, open the mod's page, enable the mod and
+allow **Run Lua overlay**. Only allow scripts from authors you trust. Installing the ZIP
+alone leaves the script off. If the script changes, allow it again. Each mod's page shows its
+own controls and errors. HUD overlays run in offline single-player rides. Online, split screen,
+demonstrations and replays skip them. The [shared overlay guide](https://github.com/matt-pulsipher/GT3-revisited/blob/465485838c6357f47005015a7e497970f956882c/docs/OVERLAYS.md)
+covers the API, including bike dimensions, relative positions and the front brake.
+
 ### Controls
 
 In [Online battle](ONLINE.md), Start opens the local pause window while the

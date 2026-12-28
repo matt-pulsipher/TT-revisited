@@ -22,7 +22,7 @@ public:
     gt4r::race::PictureSettings picture;
     void prepare(App&,ByteSpan map);
     void draw(Ui&,const tt::race::Session&,const Ride&,int player,int frame,int count,int camera,
-              const Playback* playback,const Bike& entry,const Bike& leader,bool side_by_side);
+              const Playback* playback,const Bike& entry,const Bike& leader,bool side_by_side,gt3r::overlay::Host* overlays);
     bool open_pause(App&,const Ride&);
     bool paused()const{return bool(pause);}
     void resume(){pause.reset();}

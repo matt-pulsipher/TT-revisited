@@ -49,10 +49,10 @@
 @@ -228,6 +231,8 @@
      void rescan_mods();
      void set_mod_enabled(const std::string& id, bool on);
-     // The active mods' shader passes to the 3D renderer (the engine's render/mod_shaders.h), after the mods change.
 +    SDL_Point menu_model_size(const SDL_FRect& dst) const;
 +
-     void apply_mod_shaders();
+     // Refresh shader passes and Lua overlays when the disc or its mods change.
+     void apply_mod_effects();
      // Counts those: the running menus add the mods' cars installed since they last looked (menu::refresh_mod_cars).
      u32 mods_generation() const { return mods_generation_; }
 @@ -395,7 +400,6 @@
@@ -2094,13 +2094,12 @@
          if (img || (path.find("piece/car_") == std::string::npos && path.find("piece/tune") == std::string::npos &&
                      path.find("piece/wheel_mini/") == std::string::npos && path.find("gtauto/logo/") == std::string::npos &&
                      path.find("gtmode/event/ticket/") == std::string::npos))
-@@ -574,13 +569,54 @@
+@@ -574,14 +569,54 @@
 
      // A graph (mGraphFace, 0x2E88F8): its points as fractions of the rectangle, through the
      // transforms, each segment a band of the line's width across it (0x218430).
--    void graph(const Widget& w, const Rect& at, float opacity) {
-+    void graph(const LiveWidget& live, const Rect& at, float opacity) {
-+        const Widget& w = live.data;
+     void graph(const LiveWidget& live, const Rect& at, float opacity) {
+         const Widget& w = live.data;
          const menu::GraphFaceSettings g = menu::graph_face_settings(w);
 -        const float half = g.line_width * 0.5f * scale_;
 +        // The TT curves pass a fractional pen width. At native size
@@ -2217,8 +2216,7 @@
              text(w, at, face, clip, &live, t == "InputTextFace" && (state & menu::kFocus));
          else if (t == "ColorChipFace") {
              chip(w, at, face, colors);
--        } else if (t == "GraphFace") graph(w, at, face);
-+        } else if (t == "GraphFace") graph(live, at, face);
+         } else if (t == "GraphFace") graph(live, at, face);
          else if (t == "FlashFace") {
              // (Cut to the face's rectangle: 0x272C60's clip.)
              const Rect own = menu::cut(clip, bounds(at));
