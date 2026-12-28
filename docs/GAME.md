@@ -8,10 +8,12 @@ a PS2 BIOS, an emulator, a save state or an extracted game directory.
 
 Choose your ISO or CHD in the launcher, or pass its quoted path to `build/ttr`. The disc determines
 which menu scripts, motorcycle catalog, prizes, films and sound banks load.
-Europe prompts for a language on a normal boot. The selected language is
-saved for subsequent visits, including direct starts with `--screen title`.
-For a fresh European profile, set `TTR_LANGUAGE` to `GB`, `FR`, `DE`, `ES`
-or `IT` to choose the initial language. British English is the default.
+On the European disc, choose a language the first time you start the game.
+TT remembers your choice even if you quit before creating a rider. To change
+it later, open **Options → Language** from the title menu.
+On a fresh profile, `TTR_LANGUAGE` sets the initial selection to `GB`, `FR`,
+`DE`, `ES` or `IT`. British English is the default. A saved choice takes
+precedence, including on direct starts with `--screen title`.
 The disc menus and names use the selected language. Revisited's own controls
 and editor labels remain in English. PAL films play at 25 frames per second.
 The native race simulation uses 60 steps per second across releases.

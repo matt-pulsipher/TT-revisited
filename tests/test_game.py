@@ -2637,6 +2637,59 @@ class RegionalGameTest(GameHarness, unittest.TestCase):
                               "TT focus arcade TTArcadeProject::TopRoot", "mpeg/tt_pal/start_game.pss",
                               "25.00 pictures a second", language=code)
 
+    @unittest.skipUnless(EU_DISC, "set TTR_DISC_EU for the European menus")
+    def test_pal_boot_language(self):
+        self.disc = EU_DISC
+        root = self.data / "tt" / "SCES-53372"
+        options = root / "gt4r-options.txt"
+        boot = "wait32,start,wait250"
+        chooser = "TTBootProject::LanguageRoot"
+        entry = "TTBootProject::EntryRoot::Keyboard"
+
+        # Pick French, then quit before creating a rider.
+        self.run_game("choose", boot + ",down,wait40,cross,wait270",
+                      chooser + "::VBox::GB", "TT language FR", entry, screen=None, language="GB")
+        self.assertIn('language = "FR"', options.read_text())
+
+        # A saved language is independent of a rider slot and takes precedence
+        # over the initial language hint. No input confirms the language here.
+        log = self.run_game("create", boot + ",wait90,type:l,wait48,enter,wait70,cross,wait112,"
+                            "cross,wait96,cross,wait96,cross,wait355",
+                            "region=uk language=FR", entry, "Menu movie mpeg/tt_pal/opening.pss",
+                            screen=None, language="IT")
+        self.assertNotIn(chooser, log)
+        rider = root / "riders" / "rider-1.ttr"
+        saved = rider.read_bytes()
+        log = self.run_game("resume", "wait36,start,wait410,start,wait177",
+                            "region=uk language=FR", "TT focus arcade TTArcadeProject::TopRoot",
+                            screen=None)
+        self.assertNotIn(chooser, log)
+        self.assertNotIn(entry, log)
+        self.assertEqual(rider.read_bytes(), saved)
+
+    @unittest.skipUnless(EU_DISC, "set TTR_DISC_EU for the European menus")
+    def test_pal_boot_language_fallback(self):
+        self.disc = EU_DISC
+        options = self.data / "tt" / "SCES-53372" / "gt4r-options.txt"
+        options.parent.mkdir(parents=True)
+        for contents in ('default_language = "GB"', 'language = "JP"'):
+            with self.subTest(contents=contents):
+                options.write_text(contents + "\n")
+                self.run_game("fallback", "wait32,start,wait250", "TTBootProject::LanguageRoot::VBox::GB",
+                              screen=None, language="GB")
+        # An explicit English choice still counts, even with custom units.
+        options.write_text('language = "GB"\nunit_velocity = "KMPH"\n')
+        log = self.run_game("english", "wait32,start,wait250", "region=uk language=GB",
+                            "TTBootProject::EntryRoot::Keyboard", screen=None, language="DE")
+        self.assertNotIn("TTBootProject::LanguageRoot", log)
+        self.assertIn('unit_velocity = "KMPH"', options.read_text())
+
+        # Options has its own LanguageRoot and must remain accessible.
+        keys = ("wait78," + "down,wait24," * 4 + "cross,wait192,down,wait24,down,wait24,right,wait28,"
+                "cross,wait168,cross,wait32,down,wait28,cross,wait32,down,wait24,cross,wait160")
+        self.run_game("change", keys, "TTOptionProject::LanguageRoot", "TT language FR")
+        self.assertIn('language = "FR"', options.read_text())
+
     def test_international_endings(self):
         for image, serial, movies, first_award in ((EU_DISC, "SCES-53372", "tt_pal", 187),
                                                    (JP_DISC, "SCPS-15105", "tt", 177)):
