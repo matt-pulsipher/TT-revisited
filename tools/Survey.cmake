@@ -191,5 +191,9 @@ add_executable(tt_audio_test "${CMAKE_CURRENT_LIST_DIR}/../tests/test_audio.cpp"
 target_link_libraries(tt_audio_test PRIVATE tt_physics)
 add_executable(tt_menu_test "${CMAKE_CURRENT_LIST_DIR}/../tests/test_menu.cpp")
 target_link_libraries(tt_menu_test PRIVATE tt_physics)
+if(MSVC)
+    # This target uses Japanese literals and predates GT4R's /utf-8 directory option.
+    target_compile_options(tt_menu_test PRIVATE /utf-8)
+endif()
 add_executable(tt_device_test "${CMAKE_CURRENT_LIST_DIR}/../tests/test_device.cpp")
 target_link_libraries(tt_device_test PRIVATE tt_physics)
