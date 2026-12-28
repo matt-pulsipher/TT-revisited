@@ -6,10 +6,12 @@ Uses the ordinary pad input, renderer and filesystem. No savestate, injected men
 actions, extracted artwork or pre-existing profile is required.
 """
 import configparser
+import hashlib
 import json
 import os
 import re
 from pathlib import Path
+from shutil import copytree
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
@@ -1882,6 +1884,49 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertNotEqual((self.data / "host_before_drag.png").read_bytes(),
                             (self.data / "host_scrolled.png").read_bytes())
         self.assertIn("course = tt_laguna", (self.data / "config.ini").read_text())
+
+    def test_optional_sprint_and_broadcast(self):
+        # Use the same folders a player installs. A preset in the library never
+        # changes an ordinary ride, and an installed Lua script starts disabled.
+        examples = ROOT / "engine/gt3r/examples/mods"
+        for name in ("stints_gt4", "tt_sprint", "tv_timing"):
+            copytree(examples / name, self.data / "mods" / name)
+        normal = self.run_game("ordinary", "wait40,start,wait190", "TT ride tt_tsukuba ttsu0020 slots=4",
+                               screen="eventcreator", trace_input=True)
+        self.assertNotIn("TT event Tsukuba Sprint:", normal)
+        self.assertNotIn("Mod event am_x_stints_gt4_cup", normal)
+        self.assertNotIn("Starting Lua overlay", normal)
+
+        # The first HUD draw after the countdown must see the selected grid.
+        # The test profile approves only this script.
+        mod = self.data / "mods" / "check_grid"
+        mod.mkdir()
+        (mod / "mod.ini").write_text("[mod]\nname = Grid check\n[extension]\napi = 2\ntype = hud\n")
+        script = b"""local first = true
+function on_hud(f)
+    assert(not f.online and not f.can_direct and f.total_laps == 2)
+    local grid = f.standings
+    assert(#grid == 4)
+    if first then
+        first = false
+        assert(grid[1].id == 2 and grid[1].driver == "Morgan" and grid[1].ballast_kg == 10)
+        assert(grid[2].id == 3 and grid[2].driver == "Aki")
+        assert(grid[3].id == 1 and grid[3].player and grid[3].position == 3)
+        assert(grid[4].id == 4 and grid[4].driver == "Jules" and grid[4].class == "Open")
+    end
+end
+"""
+        (mod / "main.lua").write_bytes(script)
+        digest = hashlib.sha256(b"hud2:00:" + hashlib.sha256(script).hexdigest().encode()).hexdigest()
+        with (self.data / "config.ini").open("a") as config:
+            config.write(f"\n[overlay.SCUS-97502.check_grid]\napproved = {digest}\n")
+        chosen = self.run_game("sprint", "wait40,right,wait24,start,wait520",
+                               "TT event Tsukuba Sprint: tt_tsukuba, 2 laps, 3 opponents",
+                               "TT rules laps=2 standing=1", "Starting Lua overlay 'check_grid'",
+                               screen="eventcreator", trace_input=True)
+        self.assertNotIn("Starting Lua overlay 'tv_timing'", chosen)
+        self.assertNotIn("Overlay check_grid stopped", chosen)
+        self.assertFalse((self.data / "race-results.json").exists())
 
     def test_landscape_course_picker(self):
         from unittest.mock import patch

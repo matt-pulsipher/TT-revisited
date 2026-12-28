@@ -2294,7 +2294,7 @@
              std::snprintf(path, sizeof path, "%s", s.card[size_t(n)].c_str());
 --- a/vfs.cpp
 +++ b/vfs.cpp
-@@ -346,13 +346,26 @@
+@@ -346,21 +346,34 @@
      textures_ = pack->size() ? std::move(pack) : nullptr;
  }
 
@@ -2323,6 +2323,15 @@
      if (p == kModCarsList) { // "<mod id>\t<host path>" per line, mods in ascending priority
          std::string text;
          for (const ModInfo& m : mods_)
+             if (m.active()) {
+                 for (const std::string& f : m.makers) text += m.id + "\t" + f + "\n"; // makers first
+                 for (const std::string& f : m.cars) text += m.id + "\t" + f + "\n";
+                 for (const std::string& f : m.courses) text += m.id + "\t" + f + "\n";
+-                for (const std::string& f : m.events) text += m.id + "\t" + f + "\n";
++                // TT's Event creator reads m.events directly. Keep them out of GT4's career database.
+             }
+         return Bytes(text.begin(), text.end());
+     }
 @@ -423,7 +436,7 @@
  }
 

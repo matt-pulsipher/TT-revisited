@@ -1259,8 +1259,8 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
                   board.rows()[1].car==0 && board.rows()[1].time==gt4r::race::result_time(3000,true) &&
                   board.rows()[2].time=="riding" && board.player_row()==1,"Updated TT classification and gaps");
         }
-        std::cout<<plan.mode_name()<<" "<<race.field.steps<<" steps, "<<packed.size()<<" bytes, "
-                 <<race.result_time()<<" ms, playback and rewind exact\n";
+        std::cout<<plan.mode_name()<<" "<<end.steps<<" steps, "<<packed.size()<<" bytes, "
+                 <<expected_ms<<" ms, playback and rewind exact\n";
     }
 }
 // Stage the fall request between ticks. The session owns every subsequent
