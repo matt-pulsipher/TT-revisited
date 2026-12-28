@@ -60,6 +60,7 @@ struct Ride : RidePlan {
     std::shared_ptr<const gt4r::photo::film::Film> develop;
     std::optional<gt4r::menu::GameSettings> settings;
     std::vector<int> series_points; // +5454 at race entry, indexed by rider
+    std::vector<int> points_by_place; // empty uses TT's own points table
     std::function<tour::Award(const tour::Finish&)> record;
     std::function<void(std::shared_ptr<const RideLog>,bool)> keep;
     std::function<void(const std::vector<gt3r::s64>&)> qualify;
