@@ -221,12 +221,15 @@ void Instruments::draw(Ui& ui,const tt::race::Session& race,const Ride& ride,int
                      frame,player,camera,count,s.read().word(0x5b0),s.get(0x4c4),h.speed,
                      motion::meter_speed(motion::F(h.speed),!metric),h.rpm,h.throttle,h.brake,h.rear_brake,
                      h.air_load,meter.metres,int(h.tires_on),h.tire_rgb[0],h.tire_rgb[1]);
-    display->draw(ui,h);
-    if(!overlays || !overlays->active(gt3r::overlay::Hook::Hud,ride.online!=nullptr) || h.opacity<=0 || e.finished)return;
+    if(!overlays || !overlays->active(gt3r::overlay::Hook::Hud,ride.online!=nullptr) || h.opacity<=0 ||
+       ((playback || ride.demo || ride.replay || e.finished) && !overlays->broadcast(ride.online!=nullptr)))
+        return display->draw(ui,h);
     if(ride.online && (!network || network->menu() || network->session.phase()!=online::Race::Phase::Riding ||
-                       player!=ride.online->local || network->session.result(player).out))return;
+                       player!=ride.online->local || network->session.result(player).out))return display->draw(ui,h);
     gt3r::overlay::Hud data;
     data.online=ride.online!=nullptr;
+    data.finished=e.finished;
+    data.mode=playback?gt3r::overlay::Mode::Replay:ride.demo?gt3r::overlay::Mode::Watch:gt3r::overlay::Mode::Drive;
     data.width=ui.width(),data.height=ui.height(),data.time=h.time;
     data.speed=h.speed,data.rpm=h.rpm,data.redline=h.red_line;
     data.gear=h.gear,data.throttle=h.throttle,data.brake=h.brake;
@@ -241,10 +244,19 @@ void Instruments::draw(Ui& ui,const tt::race::Session& race,const Ride& ride,int
         // Ground heading, without the bike's lean. The same body extents as bike_traffic.
         gt3r::overlay::Vehicle v{state.get(0),-state.get(4),-sn,-cs,cs,-sn,
                                  bike.params.f(8).host(),bike.params.f(0).host()+bike.params.f(4).host()};
+        v.id=int(i+1);
         if(i==size_t(player))data.player=v;
         else data.opponents.push_back(v);
     }
-    gt3r::overlay::render(ui,overlays->draw(data),{0,0,1,h.opacity});
+    const auto commands=overlays->draw(data);
+    const auto hidden=overlays->hidden();
+    if(hidden & gt3r::overlay::Order)h.show_position=false;
+    if(hidden & gt3r::overlay::Lap)h.show_lap=false;
+    if(hidden & gt3r::overlay::Map)h.show_map=false;
+    if(hidden & gt3r::overlay::Timing)h.show_time=h.show_lap=false;
+    if(hidden & gt3r::overlay::Meters)h.show_meter=false;
+    display->draw(ui,h);
+    gt3r::overlay::render(ui,commands,{0,0,1,h.opacity});
 }
 
 bool Instruments::open_pause(App& app,const Ride& ride) {

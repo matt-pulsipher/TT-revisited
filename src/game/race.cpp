@@ -467,8 +467,64 @@ class Race final:public TrackScreen {
         if(all)effects.reset(offer.halves());
         else effects.step(*race,riders);
     }
+    bool overlay_view()const {
+        return !offer.halves() && !editor && !offer.attract && !offer.develop && !offer.best_shot &&
+               (!network || (!network->menu() && network->session.phase()==online::Race::Phase::Riding));
+    }
+
+    void sample_overlay() {
+        namespace overlay=gt3r::overlay;
+        if(!host.overlays.broadcast(offer.online!=nullptr) || !overlay_view())return;
+        overlay::Race r;
+        r.online=offer.online!=nullptr;
+        r.mode=playback?overlay::Mode::Replay:offer.demo?overlay::Mode::Watch:overlay::Mode::Drive;
+        r.course=offer.track;
+        r.length=race->field.length;
+        r.elapsed=race->elapsed()*.001;
+        r.laps=race->rules.trial?0:race->rules.laps;
+        r.started=stage!=Stage::Count && !race->clock.await_line;
+        r.focus=(shots()?shots()->target():seat(0))+1;
+        r.can_direct=!r.online && shots() && shots()->can_direct() && !cameras.records.empty() && host.overlays.director();
+        if(r.can_direct)r.cameras=int(cameras.records.size());
+        r.standings.reserve(race->entries.size());
+        for(size_t i=0;i<race->entries.size() && i<list.size();++i) {
+            if(network && network->session.result(int(i)).out)continue;
+            const auto& rider=race->entries[i];
+            const auto& s=race->field.bikes[i].state;
+            auto& e=r.standings.emplace_back();
+            e.id=int(i+1);
+            e.position=rider.place;
+            e.player=int(i)==seat(0);
+            e.label=list[i]->label;
+            e.name=list[i]->short_name;
+            e.category=list[i]->racing?"Racing":"Road";
+            e.speed=s.get(0x5e0);
+            e.laps=rider.laps;
+            e.distance=rider.progress;
+            if(r.can_direct)for(int n=0;n<r.cameras;++n) {
+                const auto& shot=cameras.records[size_t(n)];
+                if(!shot.car_frame() && !shot.on_time())e.offer_shot(n+1,shot.start,shot.end,rider.station,r.length);
+            }
+            e.finished=rider.finished;
+            if(e.finished)e.finish_time=rider.time*.001;
+            if(e.player && e.finished)r.complete=true;
+            if(rider.on_clock && !e.finished)e.lap_time=race->lap_time(int(i))*.001;
+            if(rider.last)e.last_lap=rider.last*.001;
+            if(rider.best)e.best_lap=rider.best*.001;
+            if(s.get(0x624)>0)e.contact=s.bytes[0x628]==2?2:1;
+            e.off_track=s.bytes[0x648]==2;
+            e.pit=s.bytes[0x649]==2;
+            e.stops=-1;
+            if(motion::tire_display(s.read(),race->rules.show_wear()))
+                for(unsigned w=0;w<2;++w)
+                    e.tires[w]=1.f-std::clamp(float(motion::tire_level(s.read(),w))/127.f,0.f,1.f);
+        }
+        std::stable_sort(r.standings.begin(),r.standings.end(),[](const auto& a,const auto& b){return a.position<b.position;});
+        host.overlays.observe(std::move(r));
+    }
+
     void restart() {
-        host.overlays.begin_race();
+        host.overlays.begin_race(host.data_dir());
         quiet();
         replay_quit=false;
         hud.resume();
@@ -1228,6 +1284,7 @@ class Race final:public TrackScreen {
         if(sound && opening.total && frame==opening.total+1)sound->count(0);
         if(playback) {
             if(!playback->tick())return leave(replay_quit);
+            sample_overlay();
             if(!playback->quiet())board_sounds();
             // Replay has a display but no live result movie. Event 5
             // reaches 3555B0 once on the finish tick, even if recorded
@@ -1249,6 +1306,7 @@ class Race final:public TrackScreen {
         if(network) {
             network->session.step(pads[0],network->manual);
             refresh();
+            sample_overlay();
             mix();
             if(!network->menu())controls[0].feedback.step(tt::input::bike_feel(race->field,seat(0)),1.f/60);
             return;
@@ -1257,6 +1315,7 @@ class Race final:public TrackScreen {
         const bool warned=race->timer.warning();
         if(recording)recording->record(*race,{pads,std::exchange(rejoined,gt3r::u8(0))});
         else race->tick(std::span(pads).first(players()));
+        sample_overlay();
         board_sounds();
         const auto& e=race->entries.front();
         const bool crossing=!running && e.on_clock;
@@ -1520,8 +1579,10 @@ class Race final:public TrackScreen {
         const bool on_course=stage!=Stage::Finished || (results && results->is_test()?!results->has_movie():end_time<1);
         if(visible && on_course && (!editor || editor->hidden())) {
             hud.draw(ui,*race,offer,target,frame,count,camera,playback.get(),*list[target],*list[0],split && side_by_side(),
-                     playing() && !split && !editor && !playback && !offer.demo && !offer.replay
+                     playing() && !split && overlay_view()
                          ? &host.overlays : nullptr,network.get());
+            if(playing() && overlay_view() && !network && shots() && host.overlays.director())
+                if(auto cut=host.overlays.take_cut();cut.id)shots()->direct(cut.id-1,cut.camera);
             if(network && !count)network->draw(ui,pose.view,proj,r);
         }
     }
