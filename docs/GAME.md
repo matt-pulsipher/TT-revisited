@@ -123,7 +123,7 @@ These switches start off. Only turn them on if you trust the author. If the mod�
 permissions change, review it again. A pack’s bikes or events can stay enabled separately.
 Split screen keeps the original display. Online rides follow the host’s
 [race display rule](ONLINE.md#set-up-the-race).
-See the [shared overlay guide](https://github.com/matt-pulsipher/GT3-revisited/blob/4d2288229d228d539aa1384660e283628f443861/docs/OVERLAYS.md).
+See the [shared overlay guide](https://github.com/matt-pulsipher/GT3-revisited/blob/271bc2ab31613ba12bce14f197d15a0644feb4c0/docs/OVERLAYS.md).
 
 ### Offline events
 
@@ -135,7 +135,7 @@ Keep the same bike and choose **Next round** after each result. Points carry ove
 stay in the Event creator. Leaving the championship clears them. Standalone rides can be
 suspended. The normal career, Quick race and online rides keep their own rules.
 
-The [event guide](https://github.com/matt-pulsipher/GT3-revisited/blob/4d2288229d228d539aa1384660e283628f443861/docs/EVENT_RULES.md)
+The [event guide](https://github.com/matt-pulsipher/GT3-revisited/blob/271bc2ab31613ba12bce14f197d15a0644feb4c0/docs/EVENT_RULES.md)
 covers grids, points, timed races, tire wear, time penalties, ballast and computer rider
 settings by field, rider and corner. TT has no service stops, rider changes or refueling.
 
