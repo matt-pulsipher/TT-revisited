@@ -294,9 +294,11 @@ string(SUBSTRING "${tt_bindings}" ${tt_first} -1 tt_bindings)
 file(GENERATE OUTPUT "${tt_overlay}/menu_input.cpp"
     CONTENT "#include \"gt4r/app/menu_painter.h\"\n#include \"gt4r/photo/photo_camera.h\"\nnamespace gt4r {\n${tt_bindings}")
 set(tt_sources ${tt_native} ${tt_shared} ${tt_patched} ${tt_ui} "${tt_overlay}/menu_input.cpp")
+# TT builds its own executable and icon. Keep GT4 available as an explicit target.
+set_property(TARGET gt4r gt4r_app_icon PROPERTY EXCLUDE_FROM_ALL TRUE)
 if(ANDROID)
     # The SDL activity loads libmain.so. Keep the unused GT4 app out of that path.
-    set_target_properties(gt4r PROPERTIES OUTPUT_NAME gt4r EXCLUDE_FROM_ALL TRUE)
+    set_target_properties(gt4r PROPERTIES OUTPUT_NAME gt4r)
     add_library(ttr SHARED ${tt_sources})
     set_target_properties(ttr PROPERTIES OUTPUT_NAME main)
 else()
