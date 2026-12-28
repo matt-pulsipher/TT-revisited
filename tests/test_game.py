@@ -2798,6 +2798,8 @@ class RiderFixtureTest(unittest.TestCase):
             self.card.write_text("days = 1\nuslt10001 = 1 3 28066 28066 1\n")
             (self.data / "replays").mkdir()
             (self.data / "replays/first.ttrp").write_bytes(b"ride")
+            # save_lesson reads the pre-result countdown from run_game's log.
+            return "Sound: count_d at start\n" * 3 + "Sound: count_s at go\nTT test board\n"
 
     def setUp(self):
         self.Stub.launches = 0
@@ -2864,6 +2866,19 @@ class RiderFixtureTest(unittest.TestCase):
         (custom.data / "mods").mkdir()
         custom.save_lesson()
         self.assertEqual(self.Stub.rides, 2)
+        # A receipt can outlive the mod folder after external removal.
+        recorded = self.fresh()
+        receipt = recorded.data / "gamebanana" / "26838" / "765316.json"
+        receipt.parent.mkdir(parents=True)
+        content = '{"game":26838,"submission":765316,"file":1959592}'
+        receipt.write_text(content)
+        recorded.save_lesson()
+        self.assertEqual(self.Stub.rides, 3)
+        self.assertEqual(receipt.read_text(), content)
+        clean = self.fresh()
+        self.assertEqual(clean.save_lesson(), result)
+        self.assertFalse((clean.data / "gamebanana").exists())
+        self.assertEqual(self.Stub.rides, 3)
         self.Stub.doClassCleanups()
         self.assertIsNone(self.Stub._lesson_files)
 
