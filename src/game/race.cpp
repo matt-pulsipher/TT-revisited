@@ -1979,6 +1979,7 @@ public:
             }
             if(playback->frame()!=before) {
                 // A host scrub can move out of the closing second.
+                mod_camera_cut=true; // (a camera mod's view starts again where it lands)
                 race->timer.fade={};
                 race->timer.fade.replay(playback->end()-playback->frame());
                 stage=Stage::Ride;
