@@ -160,11 +160,34 @@ void Results::load_trophy() {
     movement.start(kind);
 }
 
+SDL_FRect Results::test_view(Ui& ui)const {
+    const SDL_FRect full{0,0,ui.width(),ui.height()};
+    if(!player || test.grade<3)return full;
+    // The failure movie animates its live "screen" from full size to
+    // the left of the verdict. Use this frame's track, including its box.
+    gt4r::game_area::set_width(ui.width());
+    const auto page=RaceHud::canvas();
+    for(const auto& d:player->draw_list()) {
+        if(!d.box || (d.external!="screen" && d.external!="_EXT"))continue;
+        const float sx=page.w/640.f,sy=page.h/480.f;
+        const auto& box=*d.box;
+        const float w=sx*d.m[0]*(box.x1-box.x0),h=sy*d.m[3]*(box.y1-box.y0);
+        if(w<=0 || h<=0)continue;
+        ui.fill(0,0,full.w,full.h,{0,0,0,255});
+        return {page.x+sx*(d.m[4]+d.m[0]*box.x0),page.y+sy*(d.m[5]+d.m[3]*box.y0),w,h};
+    }
+    return full;
+}
+
 void Results::models(Ui& ui,std::span<const RaceHud::MovieExternal> ext,
                      const std::vector<std::unique_ptr<BikeVisual>>& bikes,render::DrawOptions options) {
     using namespace render;
     if(!host.gpu())return;
-    if(!view)view=std::make_unique<View3D>(*host.gpu());
+    auto view=[&](size_t slot)->View3D& {
+        auto& target=views.at(slot);
+        if(!target)target=std::make_unique<View3D>(*host.gpu());
+        return *target;
+    };
     options.fog=options.frustum_cull=false;
     for(float& c:options.clear)c=0;
     const auto page=RaceHud::canvas();
@@ -183,22 +206,23 @@ void Results::models(Ui& ui,std::span<const RaceHud::MovieExternal> ext,
             item[0].lights=&light;
             item[0].sphere_map=true;
             options.composite_alpha*=std::clamp(movement.fade.value,0.f,1.f);
-            view->draw(ui.renderer(),page,Mat4::identity(),gt4r::race::LicenseTrophy::projection(),{},item,options);
+            view(0).draw(ui.renderer(),page,Mat4::identity(),gt4r::race::LicenseTrophy::projection(),{},item,options);
             continue;
         }
         if(!box.name.starts_with("_EXT_CARICON"))continue;
         int i=0;
         std::from_chars(box.name.data()+12,box.name.data()+box.name.size(),i);
         if(i<1 || size_t(i)>rows.size())continue;
-        const auto& visual=*bikes.at(displayed(i-1).bike);
+        const auto slot=displayed(i-1).bike;
+        const auto& visual=*bikes.at(slot);
         const auto parts=visual.model.transforms();
         Items item;
-        for(int part=0;part<Motorcycle::Brake;++part)if(visual.pieces[part])
-            item.push_back({visual.pieces[part].get(),parts[part],-2});
+        for(int part=0;part<BikeDetail::Count;++part)if(part!=Motorcycle::Brake && visual.pieces[part])
+            item.push_back({visual.pieces[part].get(),parts[BikeDetail::parent(part)],0});
         const float h=std::clamp(box.h,26.f,36.f);
         const SDL_FRect rect{page.x+k*(box.x-h),page.y+k*(box.y-.5f*h),2*k*h,k*h};
         const Vec3 eye{5,.66f,-.25f};
-        view->draw(ui.renderer(),rect,look_at(eye,{0,0,0},{0,1,0}),perspective(.285f,2,.1f,36),eye,item,options);
+        view(slot).draw(ui.renderer(),rect,look_at(eye,{0,0,0},{0,1,0}),perspective(.285f,2,.1f,36),eye,item,options);
     }
 }
 
