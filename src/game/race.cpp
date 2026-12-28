@@ -1520,8 +1520,8 @@ class Race final:public TrackScreen {
         const bool on_course=stage!=Stage::Finished || (results && results->is_test()?!results->has_movie():end_time<1);
         if(visible && on_course && (!editor || editor->hidden())) {
             hud.draw(ui,*race,offer,target,frame,count,camera,playback.get(),*list[target],*list[0],split && side_by_side(),
-                     playing() && !network && !offer.online && !split && !editor && !playback && !offer.demo && !offer.replay
-                         ? &host.overlays : nullptr);
+                     playing() && !split && !editor && !playback && !offer.demo && !offer.replay
+                         ? &host.overlays : nullptr,network.get());
             if(network && !count)network->draw(ui,pose.view,proj,r);
         }
     }

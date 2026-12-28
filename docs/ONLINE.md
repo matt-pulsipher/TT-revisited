@@ -92,6 +92,9 @@ are resolved on each player's machine.
   with **Use course**. Set laps, boost, tire wear and strict judgment.
   **Ghost bikes** sets the maximum round trip to the host for bike contact.
   A stalled connection also temporarily disables contact.
+- **HUD overlays** — Choose before guests ready up. **Off** (the default) disables Lua HUD scripts.
+  **Player only** allows local instruments and lap timing. **Full** adds opponent data for radar.
+  Everyone sees the rule. Each rider must still install and approve their own [overlays](GAME.md#hud-overlays).
 - **Bike rules** — Limit the field to street or racing bikes, set a power
   ceiling in PS, or restrict garage entries, tuning and tire compounds.
   With tuning off, allowed tire compounds can still be changed. The lobby
