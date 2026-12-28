@@ -203,7 +203,9 @@ The [network test](../tests/test_online.cpp) runs independent sessions on
 loopback and exercises the bundled relay with direct connections disabled.
 It checks release matching by address and code, grid placement, bike
 setup limits, readiness, course changes, six players, a seventh join, delayed and lost
-packets, disconnections, retirement, a full lap and rematches.
+packets, disconnections, retirement, a full lap and rematches. It also
+checks that the results a guest reuses while correcting its prediction match
+a full simulation, and that spoiled ones never reach a confirmed step.
 
 ```sh
 ./tools/configure.sh

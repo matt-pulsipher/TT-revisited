@@ -6,11 +6,131 @@
 #include "tt/rider_edit.h"
 #include "gt4r/formats/course/course_file.h"
 #include "net/relay_server.h"
+#include "tt/bike_tire.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <thread>
+
+namespace tt::online {
+// Follows a guest's guesses and can spoil the results it may take again.
+struct RaceProbe {
+    using State = tt::race::Session::Snapshot;
+    Race& race;
+    tt::race::Session& world;
+    static bool same(const State& a, const State& b) {
+        auto equal = [](const auto& x, const auto& y) { return !std::memcmp(&x, &y, sizeof(x)); };
+        for (size_t i = 0; i < a.bikes.size(); ++i) {
+            const auto &m = a.bikes[i], &n = b.bikes[i];
+            const auto &r = a.riders[i], &s = b.riders[i];
+            if (m.state.bytes != n.state.bytes || m.driver.bytes != n.driver.bytes || m.view.bytes != n.view.bytes ||
+                m.feedback.bytes != n.feedback.bytes || m.profile.bytes != n.profile.bytes || m.hull.bytes != n.hull.bytes ||
+                m.pace != n.pace || m.limit != n.limit || !(m.patch == n.patch) || r.seed != s.seed ||
+                !equal(r.riding.pose, s.riding.pose) || !equal(r.seated, s.seated) || !equal(r.motion, s.motion)) return false;
+        }
+        return a.seed == b.seed && a.steps == b.steps && a.clock.race == b.clock.race;
+    }
+    const State& confirmed() const { return race.predicted_.front().before; }
+    size_t ahead() const { return race.predicted_.size(); }
+    // The guesses of the moment, every pass simulated.
+    State full() {
+        const auto shown = world.capture();
+        const auto tick = race.tick_;
+        world.restore(confirmed());
+        race.tick_ = race.confirmed_;
+        for (const auto& p : race.predicted_) race.simulate(p.frame);
+        auto result = world.capture();
+        world.restore(shown);
+        if (race.tick_ != tick) throw std::runtime_error("guesses do not reach the current step");
+        return result;
+    }
+    // Passes taken from an earlier simulation, out of three a bike and step.
+    std::pair<unsigned, unsigned> reused() const {
+        std::pair<unsigned, unsigned> n{};
+        for (const auto& p : race.predicted_) {
+            if (p.record) n.first += p.record->reused;
+            n.second += 3 * unsigned(world.field.bikes.size());
+        }
+        return n;
+    }
+    // Simulates one step, then again with one input or one bike changed.
+    // The results it takes the second time must not hide the change.
+    void repeat(Race::Pad pad) {
+        const auto shown = world.capture();
+        const auto tick = race.tick_;
+        const auto frame = race.predicted_.back().frame;
+        tt::motion::StepRecord record;
+        auto run = [&](const State& from, const Race::Frame& f, tt::motion::StepRecord* r) {
+            world.restore(from);
+            race.tick_ = tick;
+            race.simulate(f, r);
+            return world.capture();
+        };
+        auto again = [&](const State& from, const Race::Frame& f, const char* changed) {
+            record.filled = false;
+            run(shown, frame, &record);
+            record.filled = true;
+            record.reused = 0;
+            const auto taken = run(from, f, &record);
+            if (!record.reused || !same(taken, run(from, f, nullptr))) throw std::runtime_error(std::string("a repeated step missed another ") + changed);
+        };
+        auto other = frame;
+        other.controls[0] = Race::encode(pad, false);
+        again(shown, other, "control");
+        for (size_t i = 0; i < shown.bikes.size(); ++i) {
+            auto moved = shown;
+            moved.bikes[i] = confirmed().bikes[i];
+            moved.contacts[i] = confirmed().contacts[i];
+            moved.riders[i] = confirmed().riders[i];
+            again(moved, frame, "bike");
+        }
+        // A computer rider follows the bike in driver slot 0x51 and looks at
+        // the nearest one. Moving either costs one of its passes, even
+        // when the move does not change what the rider does.
+        const size_t rider = race.round_.humans;
+        auto skipped = [&](bool leader, bool looks) {
+            unsigned total = 0;
+            for (size_t i = 0; i < shown.bikes.size(); ++i) if (i != rider) {
+                auto from = shown;
+                from.bikes[rider].driver.byte(0x51, leader ? int(i) : 0xff);
+                from.bikes[rider].state.byte(0x486, looks);
+                auto moved = from;
+                moved.bikes[i] = confirmed().bikes[i];
+                moved.contacts[i] = confirmed().contacts[i];
+                record.filled = false;
+                run(from, frame, &record);
+                record.filled = true;
+                record.reused = 0;
+                run(moved, frame, &record);
+                total += record.reused;
+            }
+            return total;
+        };
+        const auto alone = skipped(false, false);
+        if (skipped(true, false) + unsigned(shown.bikes.size()) - 1 != alone || skipped(false, true) + 1 != alone)
+            throw std::runtime_error("a computer rider's step missed another bike's move");
+        world.restore(shown);
+        race.tick_ = tick;
+    }
+    bool reusing() const { return race.reuse_; }
+    size_t records() const { return std::ranges::count_if(race.predicted_, [](const auto& p) { return p.record != nullptr; }); }
+    // Broken ones make the step they end up in fail.
+    void spoil(bool broken) {
+        for (auto& p : race.predicted_) if (p.record) for (auto& seat : p.record->seats) {
+            ++seat.forces.after.bytes[1]; // the bike's position
+            ++seat.wheels.after.bytes[5];
+            // A wheel's angle, far too large
+            if (broken) for (int i = 0; i < 2; ++i) seat.forces.after.bytes[tt::motion::wheel_offset(i) + 0x27] = 0x4b;
+            tt::RiderState rider;
+            std::memcpy(&rider, seat.pose_after.data(), sizeof(rider));
+            ++rider.seed;
+            std::memcpy(seat.pose_after.data(), &rider, sizeof(rider));
+        }
+    }
+};
+} // namespace tt::online
 
 namespace {
 using namespace tt::online;
@@ -112,6 +232,51 @@ void disc_checks(const gt4r::DiscInfo& loaded) {
     unknown = loaded;
     unknown.verified = false;
     unsupported(unknown);
+}
+
+// A guest a few steps ahead of a host who keeps steering. Results it takes
+// again must match a full simulation. Wrong ones may only show until they
+// are simulated again, and never in a confirmed state, even when the guess
+// they came from was right. One that makes a step fail does not end the race.
+void reuse(Peer& host, Peer& guest, auto wait) {
+    RaceProbe probe{*guest.race, *guest.world};
+    Race::Pad mine, theirs;
+    mine.flags = theirs.flags = 3;
+    mine.throttle = theirs.throttle = 4096;
+    unsigned taken = 0, passes = 0;
+    int wrong = 0, failed = 0, turn = 0;
+    auto ride = [&](int steps, int change, bool spoil) {
+        for (int i = 0; i < steps; ++i) {
+            while (probe.ahead() < 8) guest.race->step(mine, false);
+            const bool broken = spoil && i % 10 == 9, reusing = probe.reusing();
+            if (spoil) probe.spoil(broken);
+            if (change && i % change == 0) theirs.steer = ++turn % 60 * 20 - 590;
+            host.race->step(theirs, false);
+            const auto truth = host.world->capture();
+            wait([&] { return guest.race->confirmed() == host.race->confirmed(); }, "host decision");
+            check(probe.ahead() == 7 && RaceProbe::same(probe.confirmed(), truth), "confirmed state differs from the host's");
+            const auto n = probe.reused();
+            taken += n.first;
+            passes += n.second;
+            const bool same = RaceProbe::same(probe.full(), guest.world->capture());
+            check(same || spoil, "a reused result differs from its simulation");
+            wrong += !same;
+            // The guest drops its records when a guess fails.
+            if (broken && reusing && !probe.reusing()) ++failed, check(same && !probe.records(), "guesses not ridden again after one failed");
+        }
+    };
+    ride(90, 1, false);
+    check(taken * 2 > passes, "guest simulated unchanged bikes again");
+    mine.steer = 2000;
+    probe.repeat(mine);
+    mine.steer = 0;
+    ride(60, 2, true);
+    check(wrong > 0 && failed > 0, "spoiled results were never used");
+    ride(20, 0, false);
+    const auto corrections = guest.race->corrections();
+    ride(20, 0, false);
+    check(guest.race->corrections() == corrections && !probe.records(), "records kept while every guess is right");
+    std::cout << "guest: " << taken << " of " << passes << " passes reused, confirmed states unchanged\n";
 }
 
 void run(gt4r::Disc& image, gt4r::db::SpecDb& db, const tt::game::Catalog& catalog, bool via) {
@@ -294,13 +459,15 @@ void run(gt4r::Disc& image, gt4r::db::SpecDb& db, const tt::game::Catalog& catal
     host.session.set_loss(0);
     guest.session.set_loss(0);
     if (!via) {
+        reuse(host, guest, wait);
+        const auto late = host.race->confirmed() + 30;
         // Advance the host without polling, so this control change
         // arrives after its intended step even on a fast loopback link.
         for (int i = 0; i < 6; ++i) host.race->step(pad, false);
         guest.race->step(pad, false);
         wait([&] {
             host.race->step(pad, false);
-            check(host.race->confirmed() < 230, "late control change lost");
+            check(host.race->confirmed() < late, "late control change lost");
             return !host.world->field.bikes[1].state.bytes[0x462];
         }, "late guest input");
     }

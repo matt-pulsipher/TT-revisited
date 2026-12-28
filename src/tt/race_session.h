@@ -144,7 +144,7 @@ class Session {
     std::vector<RiderSetup> mounts;
     std::vector<RiderState> riders;
     fall::RecoveryClip recovery;
-    void move_riders();
+    void move_riders(motion::StepRecord* record);
     AiData data;
     std::vector<Runway::Place> start_grid;
     std::vector<float> practice_distances;
@@ -212,7 +212,7 @@ public:
     // Physics continues behind the stationary start. Keep these steps
     // outside the clock, sector order, ghost and replay lap indices.
     u32 held_ticks=0;
-    void hold(std::span<const PadFrame> frames,int remaining);
+    void hold(std::span<const PadFrame> frames,int remaining,motion::StepRecord* record=nullptr);
     // In-memory playback checkpoints. Slots include driver memory and the
     // collision solver's warm state. The course and its immutable line
     // tables stay in the owning session and never enter a replay file.
@@ -250,7 +250,7 @@ public:
     }
     Path path(float station,int line=6) const;
     void reset(size_t i);
-    void tick(std::span<const PadFrame> frames);
+    void tick(std::span<const PadFrame> frames,motion::StepRecord* record=nullptr);
     u32 elapsed() const {return clock.race/3;}
     // School 114378 and Challenge 114BFC use 2FC298 after runout.
     // canReplay depends on elapsed milliseconds, even on a failed ride.

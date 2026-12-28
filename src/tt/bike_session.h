@@ -34,6 +34,7 @@ struct DriverFrame {
     bool front, rear;
     F leader_speed, leader_contact;
 };
+struct StepRecord;
 struct Machine {
     BikeParameters params;
     Fields state{0x90c}, driver{0xf0}, view{0x30}, feedback{16}, profile{0xe0};
@@ -89,6 +90,7 @@ struct Field {
     void report_contact(size_t index,int kind,int part,F strength);
     void integrate();
     void near();
-    void tick(std::span<const PadFrame> frames);
+    // A record takes the results of its last simulation of this step.
+    void tick(std::span<const PadFrame> frames,StepRecord* record=nullptr);
 };
 } // namespace tt::motion

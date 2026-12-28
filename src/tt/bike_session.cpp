@@ -1,4 +1,5 @@
 #include "tt/bike_session.h"
+#include "tt/step_record.h"
 #include "tt/bike_body.h"
 #include "tt/bike_events.h"
 #include "tt/bike_hull.h"
@@ -576,7 +577,7 @@ void Field::near() {
     }
 }
 
-void Field::tick(std::span<const PadFrame> frames) {
+void Field::tick(std::span<const PadFrame> frames,StepRecord* record) {
     if(frames.size()!=bikes.size() || bodies.size()!=bikes.size()) throw gt3r::FormatError("Incomplete race inputs");
     // 2F24E4 finishes 2EC158 for the whole grid before the later
     // force passes change F+55C. A following driver reads that earlier
@@ -589,12 +590,21 @@ void Field::tick(std::span<const PadFrame> frames) {
         const auto& body=bodies[i];
         DriverFrame x{lines,ground,int(steps*50/3),body.front!=0,body.rear!=0,{},{}};
         if(id<bikes.size()) x.leader_speed=speed[id],x.leader_contact=bikes[id].driver(0x44);
-        b.prepare(frames[i],length,lines.has(b.driver.bytes[0x1c])?&x:nullptr);
+        const auto run=[&] {b.prepare(frames[i],length,lines.has(b.driver.bytes[0x1c])?&x:nullptr);};
+        if(record) {
+            auto& seat=record->seats[i];
+            StepRecord::Request request{{},x.elapsed,x.front,x.rear,x.leader_speed.bits,x.leader_contact.bits};
+            frames[i].to_bytes(request.pad.data());
+            const bool same=record->filled && request==seat.request;
+            seat.request=request;
+            record->bike(seat.forces,b,same,run);
+        } else run();
     }
     integrate();
     near();
     for(auto& b:bikes) {
-        b.track(ground);
+        if(record)record->bike(record->seats[size_t(&b-bikes.data())].wheels,b,true,[&] {b.track(ground);});
+        else b.track(ground);
         if(b.patch.notify) {
             auto& player=bikes.front().state;
             player.byte(0x4d3,player.bytes[0x4d3]|1);
