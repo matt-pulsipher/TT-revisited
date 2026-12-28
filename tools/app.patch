@@ -49,9 +49,9 @@
 @@ -228,6 +231,8 @@
      void rescan_mods();
      void set_mod_enabled(const std::string& id, bool on);
-     // The active mods' shader passes to the 3D renderer (the engine's render/mod_shaders.h), after the mods change.
 +    SDL_Point menu_model_size(const SDL_FRect& dst) const;
 +
+     // The active mods' shader passes to the 3D renderer (the engine's render/mod_shaders.h), after the mods change.
      void apply_mod_shaders();
      // Counts those: the running menus add the mods' cars installed since they last looked (menu::refresh_mod_cars).
      u32 mods_generation() const { return mods_generation_; }
@@ -1251,25 +1251,14 @@
          mod_cars(app, *m);
          mod_events(app, *m);
 -    }
--    // A mod's shader passes that are not drawn (the engine's render/mod_shaders.h), each with the first of the compiler's
--    // messages (all of them in the log).
 +        if (!m->liveries.empty()) rows_.info("Custom liveries", "Unsupported");
 +    }
-+    // A mod's events (formats/db/mod_events.h): each one's title and hall, or why it is not in the game, and what of its file
-+    // this game does otherwise or leaves out.
+     // A mod's shader passes that are not drawn (the engine's render/mod_shaders.h), each with the first of the compiler's
+     // messages (all of them in the log).
      void mod_shader_errors(App& app, const gt3r::ModInfo& m) {
          gt3r::render::ModShaders* shaders = app.gpu() ? app.gpu()->mod_shaders() : nullptr;
          if (!shaders || !m.active()) return;
-@@ -1289,8 +1247,6 @@
-             rows_.info((slash == std::string::npos ? e.path : e.path.substr(slash + 1)) + " is not drawn", e.message.substr(0, e.message.find('\n')));
-         }
-     }
--    // A mod's events (formats/db/mod_events.h): each one's title and hall, or why it is not in the game, and what of its file
--    // this game does otherwise or leaves out.
-     void mod_events(App& app, const gt3r::ModInfo& m) {
-         if (m.events.empty()) return;
-         rows_.heading("Events");
-@@ -1300,7 +1256,7 @@
+@@ -1300,7 +1258,7 @@
              return;
          }
          if (sdb->prologue()) {
@@ -1278,7 +1267,7 @@
              return;
          }
          const db::ModEvents& events = sdb->mod_events();
-@@ -1336,7 +1292,7 @@
+@@ -1336,7 +1294,7 @@
              return;
          }
          if (sdb->prologue()) {
@@ -1287,7 +1276,7 @@
              return;
          }
          for (const db::ModMakers::Status& s : sdb->mod_makers().statuses()) {
-@@ -1351,14 +1307,14 @@
+@@ -1351,14 +1309,14 @@
      // A mod's cars (formats/db/mod_cars.h): each one's name, or why it is not in the game.
      void mod_cars(App& app, const gt3r::ModInfo& m) {
          if (m.cars.empty()) return;
@@ -1305,7 +1294,7 @@
              return;
          }
          for (const db::ModCarStatus& c : sdb->mod_cars().statuses()) {
-@@ -1405,18 +1361,6 @@
+@@ -1405,18 +1363,6 @@
          job_ = std::make_unique<InstallJob>(path, app.mods_dir(), app.data_dir() + "mods-staging");
      }
 
@@ -1324,7 +1313,7 @@
      static std::string dump_dir(App& app) { return app.data_dir() + "textures/" + app.disc()->info().key; }
 
      void poll(App& app) {
-@@ -1424,14 +1368,6 @@
+@@ -1424,14 +1370,6 @@
          if (archive_.take(path, error)) {
              if (!error.empty()) say(error, true);
              else if (!path.empty()) install(app, path);
@@ -1339,7 +1328,7 @@
          }
          if (dump_.finished()) {
              std::string message = dump_.message();
-@@ -1481,6 +1417,8 @@
+@@ -1481,6 +1419,8 @@
          std::optional<gt3r::platform::DiscRecord> record;
      };
 
@@ -1348,7 +1337,7 @@
      bool scripted_ = false;
      int page_ = 0, list_row_ = 0, list_first_ = 0;
      bool look_again_ = true, discs_known_ = false, message_bad_ = false, previewing_ = false, asked_ = false;
-@@ -1499,7 +1437,6 @@
+@@ -1499,7 +1439,6 @@
          bool reachable = true;
      } saves_view_;
      bool save_picking_ = false;
@@ -1356,7 +1345,7 @@
      std::unique_ptr<InstallJob> job_;
      TextureDump dump_;
      std::string install_, message_, mod_;
-@@ -1516,4 +1453,8 @@
+@@ -1516,4 +1455,8 @@
 
  std::unique_ptr<Screen> make_settings_screen(App& app, int page, const std::string& install) { return std::make_unique<SettingsScreen>(app, page, install); }
 

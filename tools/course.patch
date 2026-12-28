@@ -106,7 +106,7 @@
  float lens_at(float width, float distance) { return 2 * std::atan(width / (2 * std::max(distance, 0.1f))) * kDegrees; }
 
 -// Which camera (0x376638's tables 0x6210B8, 0x6210E0, 0x621108 by the shot's length): nine shares, the last
-+// Which camera (0x376638's tables 0x6210B8, 0x6210E0, 0x621108, 0x621130 by the shot's length and the car): nine shares, the last
++// Which camera (the configured tables of a short, a middling and a long shot): nine shares, the last
  // the rest: 0 on board, 1 .. 3 round the car, 4 .. 6 a fixed camera beside the road, 7 from above, 8 a roadside point. The disc's program
  // holds them; these are the ways through them.
  enum Way { kOnBoard = 0, kRound0 = 1, kRound2 = 3, kFix0 = 4, kFix2 = 6, kHeli = 7, kPoint = 8 };
