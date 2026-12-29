@@ -73,6 +73,29 @@ that test class. First launch, starter selection, regional discs
 and tests with custom profiles still run their own setup. Running one test
 on its own also exercises rider creation when it needs a default rider.
 
+## Mods and script permissions
+
+With the US disc and display set up as above, run the local editor checks
+without opening the network catalog.
+
+```sh
+TTR_GAME_UI=1 python3 engine/gt3r/tools/with_jobs.py python3 -B tests/test_game.py -v \
+    GameTest.test_launcher_catalog GameTest.test_mod_settings_and_script_approval \
+    GameTest.test_launcher_mod_settings_and_script_approval
+```
+
+The first test disables a course and checks the bike and track counts.
+The other two edit a temporary copy of Shift Gauge, launch a race before
+and after approval, and change the script to check that it needs approval
+again. One uses `TTR_DATA_DIR`. The other clears it and sets
+`RECOMPLAUNCHER=1` and `RECOMPLAUNCHER_DATA` to simulate launcher startup.
+
+For the [browser](GAME.md#gamebanana-mods), check that the packaged
+`recomplauncher.json` and staged `build/tt-ui/gt4r/app/app_identity.h`
+both select game 26838. In a temporary profile with networking disabled,
+open **Mods → Browse Mods**, choose **Retry**, then go back to the local
+list and open the editor with L2.
+
 ## Build the test tools
 
 Run this once before the suites below. It builds the native test drivers,

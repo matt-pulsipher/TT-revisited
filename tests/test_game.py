@@ -121,7 +121,7 @@ class GameHarness:
 
     def run_game(self, name, keys, *expected, wide=False, trace_input=False, screen="title",
                  trace_sound=False, trace_effects=False, trace_meters=False, trace_camera=False, trace_video=False,
-                 language=None, dialog=None):
+                 language=None, dialog=None, launcher=False):
         shot = self.data / (name + ".png")
         commands = keys.split(",")
         steps = sum(map(ticks, commands)) + 40
@@ -141,6 +141,12 @@ class GameHarness:
         # Boot draws a starter and paint before the naming dialog.
         env = dict(os.environ, TTR_DATA_DIR=str(self.data), TTR_TRACE_UI="1",
                    TTR_MENU_COUNTER=str(self.menu_counter), GT4R_STUB_LOG=str(stubs))
+        if launcher:
+            env.pop("TTR_DATA_DIR")
+            env.update(RECOMPLAUNCHER="1", RECOMPLAUNCHER_DATA=str(self.data))
+        else:
+            env.pop("RECOMPLAUNCHER", None)
+            env.pop("RECOMPLAUNCHER_DATA", None)
         if language is not None:
             env["TTR_LANGUAGE"] = language
         if dialog is not None:
@@ -2110,6 +2116,43 @@ end
         choose("missing", 1, "tt_laguna")
         self.run_game("bad_bike", "wait180", "TT ride tt_laguna ttsu0020 slots=4", "paint=0",
                       screen="race", trace_input=True)
+
+    def test_mod_settings_and_script_approval(self):
+        self.check_mod_settings(launcher=False)
+
+    def test_launcher_mod_settings_and_script_approval(self):
+        self.check_mod_settings(launcher=True)
+
+    def check_mod_settings(self, launcher):
+        # The local editor and Browse Mods share these settings. Editing a
+        # value must never approve Lua, including in launcher-managed data.
+        folder = self.data / "mods" / "shift_gauge"
+        copytree(ROOT / "engine/gt3r/examples/mods/shift_gauge", folder)
+        script = folder / "main.lua"
+        script.write_bytes(b'assert(game == "ttr" and not settings.lights and settings.units == "Percent" '
+                           b'and settings.scale == 1.05)\n' + script.read_bytes())
+        edit = "wait60,right,wait10,down,wait10,down,wait10,cross,wait40," + "down,wait10," * 8 + "l2,wait80,"
+        finish = "start,wait120"
+        self.run_game("host_options", edit + "down,down,down,left,down,right,down,right," + finish, screen="hub", launcher=launcher)
+        manifest = configparser.ConfigParser(interpolation=None)
+        manifest.read(folder / "mod.ini")
+        self.assertEqual(manifest["settings.lights"]["value"], "off")
+        self.assertEqual(manifest["settings.units"]["value"], "Percent")
+        self.assertEqual(manifest["settings.scale"].getfloat("value"), 1.05)
+        config = configparser.ConfigParser(interpolation=None)
+        config.read(self.data / "config.ini")
+        section = "overlay.SCUS-97502.shift_gauge"
+        self.assertFalse(config.has_option(section, "approved"))
+        start = "Starting Lua overlay 'shift_gauge'"
+        ride = "TT ride tt_tsukuba"
+        self.assertNotIn(start, self.run_game("unapproved", "wait240", ride, screen="race", launcher=launcher))
+        self.run_game("host_approve", edit + "right," + finish, screen="hub", launcher=launcher)
+        config.read(self.data / "config.ini")
+        self.assertEqual(config[section]["approved"], hashlib.sha256(script.read_bytes()).hexdigest())
+        log = self.run_game("approved", "wait240", start, screen="race", launcher=launcher)
+        self.assertNotIn("Overlay shift_gauge stopped", log)
+        script.write_bytes(script.read_bytes() + b"\n-- Updated script\n")
+        self.assertNotIn(start, self.run_game("updated", "wait240", ride, screen="race", launcher=launcher))
 
     def test_launcher_catalog(self):
         recipes = self.data / "mods" / "club" / "courses"
