@@ -937,7 +937,13 @@
                      sub ? kNames[page_] : "Back");
          UiRect area = gt3r::menu_body(ui);
          if (!sub) {
-@@ -327,10 +328,7 @@
+@@ -322,15 +323,12 @@
+         case kDisc: return disc(app);
+         default:
+             if (editing_sound_) {
+-                page_title_ = "Car sound editor";
++                page_title_ = "Sound bank editor";
+                 return sound_editor_->build(app, rows_, question_);
              }
              // Both the list and a mod's details show counts, including for disabled mods after a rescan.
              if (app.vfs()) app.vfs()->list_textures();
@@ -1318,7 +1324,8 @@
 -                              if (!pack_picking_) say("Could not open the folder picker.", true);
 -                          });
 -        });
-         rows_.action("Car sound editor", "Build engine and exhaust banks", "open", [this, a] {
+-        rows_.action("Car sound editor", "Build engine and exhaust banks", "open", [this, a] {
++        rows_.action("Sound bank editor", "Build engine and exhaust banks", "open", [this, a] {
              if (!sound_editor_) sound_editor_ = std::make_unique<SoundEditor>(a->audio().voices());
              list_row_ = rows_.selected;
 @@ -1313,7 +1256,7 @@
