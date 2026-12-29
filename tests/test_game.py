@@ -81,6 +81,13 @@ def ticks(command):
     return 8
 
 
+def ride_keys(scenario, timeout=90):
+    # The last line tt_ride_test prints is the scenario's controls for --keys.
+    driver = APP.with_name("tt_ride_test" + APP.suffix)
+    return subprocess.run([driver, DISC, scenario, "--keys"], capture_output=True,
+                          check=True, text=True, timeout=timeout).stdout.splitlines()[-1]
+
+
 # Controller, layout, dead zone, response, mouse steering, then rumble.
 # Navigation skips the strength slider when rumble is off.
 TO_RUMBLE = "down," * 5
@@ -918,11 +925,7 @@ class GameTest(GameHarness, unittest.TestCase):
 
     def test_recorded_school(self):
         self.recorded_demo("uslt10001")
-        self.use_default_rider()
-        with (self.data / "gt4r-options.txt").open("a") as settings:
-            settings.write('automatic_gear = 0\nlicense_transmission_MT = 0\n'
-                           'professional_control_1p = "PRO"\nsteering_assist_1p = "SIMULATION"\n'
-                           'strict_judgment = 1\nactive_steering_1p = 1\n')
+        self.create_manual_rider()
         before = self.card.read_bytes()
         log = self.run_game("recorded_school", "wait80,down,wait30,cross,wait140,cross,wait130,cross,wait120,"
                             "cross,wait150,cross,wait190,right,wait25,cross,wait2360,shot:demo,"
@@ -948,12 +951,15 @@ class GameTest(GameHarness, unittest.TestCase):
     def test_manual_license(self):
         self.check_manual_license()
 
-    def check_manual_license(self, reject=False):
+    def create_manual_rider(self):
         self.use_default_rider()
         with (self.data / "gt4r-options.txt").open("a") as settings:
             settings.write('automatic_gear = 0\nlicense_transmission_MT = 0\n'
                            'professional_control_1p = "PRO"\nsteering_assist_1p = "SIMULATION"\n'
                            'strict_judgment = 1\nactive_steering_1p = 1\n')
+
+    def check_manual_license(self, reject=False):
+        self.create_manual_rider()
         # Demonstration owns its controls while it plays. Start must
         # recover the rider's options on the already loaded course.
         log = self.run_game("manual", "wait80,down,wait30,cross,wait140,cross,wait130,cross,wait120,"
@@ -1381,9 +1387,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.use_default_rider()
         # Generate host controls on the same disc. The rider has to win by
         # leading for ten seconds, even though the final sort puts it second.
-        driver = APP.with_name("tt_ride_test" + APP.suffix)
-        ride = subprocess.run([driver, DISC, "pursuit", "--keys"], capture_output=True,
-                              check=True, text=True, timeout=90).stdout.splitlines()[-1]
+        ride = ride_keys("pursuit")
         request = self.start_ftr() + ",wait9,"
         # Replay the win. Leave the instruments off at the first split, then
         # press Square twice. Restart before accepting the pending prize.
@@ -1571,10 +1575,8 @@ class GameTest(GameHarness, unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("TTR_GAME_SERIES") == "1", "timed desktop qualification")
     def test_timed_championship_grid(self):
-        driver = APP.with_name("tt_ride_test" + APP.suffix)
         enter, _ = self.championship_entry()
-        ride = subprocess.run([driver, DISC, "tmax_qualify", "--keys"], capture_output=True,
-                              check=True, text=True, timeout=450).stdout.splitlines()[-1]
+        ride = ride_keys("tmax_qualify", 450)
         leave = ",start,wait80,down,wait19,cross,wait180"
         # A second practice without a timed lap leaves this order intact.
         keys = (enter + ",right,wait50,cross,wait9," + ride + ",shot:flying" + leave +
@@ -1600,8 +1602,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.card.write_text(initial.replace("paint = 1\n", "paint = 4\n", 1)
                              .replace("honda_forza_z_05 = 1 ", "honda_forza_z_05 = 4 ", 1))
         driver = APP.with_name("tt_ride_test" + APP.suffix)
-        ride = subprocess.run([driver, DISC, "street", "--keys"], capture_output=True,
-                              check=True, text=True, timeout=450).stdout.splitlines()[-1]
+        ride = ride_keys("street", 450)
         pad = self.data / "street.pad"
         subprocess.run([driver, DISC, "street", pad], check=True, capture_output=True, timeout=450)
         enter = ("wait84,down,wait18,cross,wait228,up,wait35,right,wait34,cross,wait180,cross,wait153,"
@@ -1642,7 +1643,6 @@ class GameTest(GameHarness, unittest.TestCase):
         # Drive every round through the game's ordinary controls. Between
         # rounds even the application process goes away. Only the rider
         # file carries the entrants, their paints and the points forward.
-        driver = APP.with_name("tt_ride_test" + APP.suffix)
         enter, resume = self.championship_entry()
         paints = None
         for n, (track, tick, elapsed, best) in enumerate((
@@ -1650,8 +1650,7 @@ class GameTest(GameHarness, unittest.TestCase):
             ("apricot", 21028, 346313, 114715),
             ("akasaka", 28049, 463347, 153470)
         ), 1):
-            ride = subprocess.run([driver, DISC, f"tmax{n}", "--keys"], capture_output=True,
-                                  check=True, text=True, timeout=450).stdout.splitlines()[-1]
+            ride = ride_keys(f"tmax{n}", 450)
             keys = (enter if n == 1 else resume) + ",cross,wait9," + ride
             keys += ",wait515,shot:finish,cross,wait154,shot:points,cross,wait303,shot:added"
             if n > 1:
@@ -2441,9 +2440,7 @@ end
         (self.data / "gt4r-options.txt").write_text(
             'race_laps = 1\ntire_damage = 2\npenalty_type = "SPEED_LIMITATION"\n'
             'race_display_config = 1\nrace_display_lap = 0\nrace_display_suggested_gear = 0\n')
-        driver = APP.with_name("tt_ride_test" + APP.suffix)
-        ride = subprocess.run([driver, DISC, "duel", "--keys"], capture_output=True,
-                              check=True, text=True, timeout=120).stdout.splitlines()[-1]
+        ride = ride_keys("duel", 120)
         start = self.laguna_start().replace("wait55,cross", "wait54,shot:helmet,cross", 1)
         keys = (start + "wait9," + ride +
                 ",wait565,shot:result,cross,wait305,shot:movie,up,wait121,shot:opponent,"
@@ -2497,9 +2494,7 @@ end
 
     def test_battle_finish(self):
         (self.data / "gt4r-options.txt").write_text("split_race_laps = 1\n")
-        driver = APP.with_name("tt_ride_test" + APP.suffix)
-        ride = subprocess.run([driver, DISC, "battle", "--keys"], capture_output=True,
-                              check=True, text=True, timeout=90).stdout.splitlines()[-1]
+        ride = ride_keys("battle")
         # Exit on the result page with player two still on course. Exit
         # from the replay must give control back to course selection.
         log = self.run_game("returned", self.two_riders() + "wait592," + ride +
@@ -2700,9 +2695,7 @@ end
 
     def test_trial_ghost(self):
         self.use_default_rider()
-        driver = APP.with_name("tt_ride_test" + APP.suffix)
-        ride = subprocess.run([driver, DISC, "trial", "--keys"], capture_output=True,
-                              check=True, text=True, timeout=120).stdout.splitlines()[-1]
+        ride = ride_keys("trial", 120)
         quick = ("wait64,cross,wait60,right,wait24,right,wait32,cross,wait90,cross,wait100,"
                  "cross,wait110,shot:model,cross,wait45,cross,wait55,cross,wait55,cross,wait160,")
         save = (",shot:ghost,start,wait100,shot:pause,down,wait18,cross,wait420,shot:check,"

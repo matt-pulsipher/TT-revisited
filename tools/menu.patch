@@ -506,12 +506,12 @@
          if (!console) return number((there() && !self->unreadable) || (s->card.has_game_data && !self->card().connected()) ? 0 : 1);
          return number(!s->card.connected ? -1 : there() || s->card.has_game_data ? 0 : 1);
      });
-@@ -1423,7 +1466,16 @@
+@@ -1422,8 +1465,22 @@
+         game->set("garage", object_value(self->make_garage(other.get())));
          return Value::array({text("OK"), object_value(game)});
      });
-     // saveNew(manager, title): the save made anew; save(manager): written over.
--    file->method("saveNew", [self, s, real, there, console](Vm&, const Value&, Args a) {
-+    file->method("saveNew", [self, s, real, there, console](Vm& vm, const Value&, Args a) {
++    // A game with writeRiderFile saves the rider there, in place of the card.
++    auto rider_file = [s](Vm& vm) -> std::optional<Value> {
 +        if (auto g=vm.lookup("game").as<Object>()) {
 +            const auto fn=g->get("writeRiderFile");
 +            if(fn.p) {
@@ -521,28 +521,26 @@
 +                return text("OK");
 +            }
 +        }
++        return std::nullopt;
++    };
+     // saveNew(manager, title): the save made anew; save(manager): written over.
+-    file->method("saveNew", [self, s, real, there, console](Vm&, const Value&, Args a) {
++    file->method("saveNew", [self, s, real, there, console, rider_file](Vm& vm, const Value&, Args a) {
++        if (auto saved = rider_file(vm)) return *saved;
          if (!s->card.connected) return text("DEVICE_ERROR");
          if (console || !real()) campaign_start(*self);
          if (!console && real()) { // (a new game beside the one there)
-@@ -1442,7 +1494,16 @@
+@@ -1442,7 +1499,8 @@
          s->card.has_game_data = true, s->need_save = false;
          return text("OK");
      });
 -    file->method("save", [self, s, real, there, console](Vm&, const Value&, Args a) {
-+    file->method("save", [self, s, real, there, console](Vm& vm, const Value&, Args a) {
-+        if (auto g=vm.lookup("game").as<Object>()) {
-+            const auto fn=g->get("writeRiderFile");
-+            if(fn.p) {
-+                if(!s->card.connected || !vm.call(fn,{}).truthy())return text("DEVICE_ERROR");
-+                s->card.has_game_data=true;
-+                s->need_save=false;
-+                return text("OK");
-+            }
-+        }
++    file->method("save", [self, s, real, there, console, rider_file](Vm& vm, const Value&, Args a) {
++        if (auto saved = rider_file(vm)) return *saved;
          if (!s->card.connected) return text("DEVICE_ERROR");
          if (!console && real()) {
              const bool ok = self->write_game(a.size() > 1 ? a[1].to_string() : std::string("Game Data")) == save::Result::Ok;
-@@ -1492,7 +1553,9 @@
+@@ -1492,7 +1550,9 @@
      // is formatted: 8,000 less a KB for its directory, the game's save and Gran Turismo 4's own replays on it (❓ the
      // program's count of a real card's clusters is not followed). The replays the race keeps are in the data folder's
      // replays/, not on the card: as many as the player likes.
@@ -553,7 +551,7 @@
          if (!console) return 7999; // (8,000 is the scripts' unformatted card)
          if (!real()) return s->card.free_kb;
          s32 used = 1 + std::max(0, self->card().used_kb());
-@@ -1794,7 +1857,8 @@
+@@ -1794,7 +1854,8 @@
 
  GameNatives::GameNatives(Runtime& runtime) : rt(runtime), config(runtime.config()), database(std::make_shared<Database>()) {
      database->rt = &rt;
@@ -563,7 +561,7 @@
  }
 
  void install_game_natives(Runtime& rt, script::Module& menu) {
-@@ -1849,6 +1913,7 @@
+@@ -1849,6 +1910,7 @@
          // that name), the retail one the disc has: config-main, or Prologue's config-prologue.
          static_fn(*cls, "getConfigScriptFile", [r](Vm&, const Value&, Args) {
              if (const std::string own = program_config_name(*r); !own.empty()) return text(own);
@@ -571,7 +569,7 @@
              for (const char* name : {"config-main", "config-prologue"})
                  if (r->reader()(std::string("config/") + name + ".adc")) return text(name);
              return text("config-main");
-@@ -1935,17 +2000,26 @@
+@@ -1935,17 +1997,26 @@
          static_fn(*cls, "GetMusicRegionCode", [r](Vm&, const Value&, Args) { return text(r->region()); });
          static_fn(*cls, "GetProductCode", [r](Vm&, const Value&, Args) {
              const std::string& p = r->config().product; // ("BASCUS-97436": the card folder's two letters, then the code)
@@ -600,7 +598,7 @@
          static_fn(*cls, "GetStaticWideMode", [](Vm&, const Value&, Args) { return number(0); });
          static_fn(*cls, "GetDnasCode", [](Vm&, const Value&, Args) { return number(0); });
          static_fn(*cls, "GetMaxMemorySize", [](Vm&, const Value&, Args) { return number(32 * 1024 * 1024); });
-@@ -1983,16 +2057,33 @@
+@@ -1983,16 +2054,33 @@
          auto cls = make_class(menu, "MUnit");
          auto miles = [s] { return s->option_text("unit_velocity") == "MPH"; };
          static_fn(*cls, "GetUnitOfVelocity", [s](Vm&, const Value&, Args) { return text(s->velocity_unit().name); });
@@ -639,7 +637,7 @@
          static_fn(*cls, "GetUnitOfMass", [](Vm&, const Value&, Args) { return text("kg"); }); // (whatever the options' units are)
          static_fn(*cls, "GetCourseLengthString", [miles](Vm&, const Value&, Args a) {
              char b[32];
-@@ -2040,7 +2131,8 @@
+@@ -2040,7 +2128,8 @@
          // (0x5792E8, 0x5792F0). In the EE's arithmetic.
          auto cls = make_class(menu, "MRandom");
          GameNatives* global = n.get();
@@ -649,7 +647,7 @@
              if (a.size() < 2) return Value{};
              using gt3r::ee::int_to_f;
              const s32 lo = arg_int(a, 0), hi = arg_int(a, 1);
-@@ -2049,13 +2141,17 @@
+@@ -2049,13 +2138,17 @@
                  const sim::F d(own.next01());
                  return number(gt3r::ee::to_int((int_to_f(hi) - int_to_f(lo)) * d + int_to_f(lo)));
              }
@@ -669,7 +667,7 @@
              return object_value(o);
          };
      }
-@@ -2084,7 +2180,11 @@
+@@ -2084,7 +2177,11 @@
          Runtime::Config cfg = n->config;
          auto car = [d, n](const std::string& label) {
              d->get(n->config);
@@ -682,7 +680,7 @@
          };
          static_fn(*cls, "IsExist", [car](Vm&, const Value&, Args a) { return number(car(arg_text(a, 0)) != nullptr); });
          static_fn(*cls, "GetCarLabel", [](Vm&, const Value&, Args a) { return a.empty() ? text("") : text(a[0].to_string()); });
-@@ -2116,11 +2216,15 @@
+@@ -2116,11 +2213,15 @@
              const ByteSpan r = row(a);
              return number(r.size() > at ? r[at] : 0);
          }; };
@@ -701,29 +699,28 @@
              return [row, d, at, list, none, modulo](Vm&, const Value&, Args a) {
                  const ByteSpan r = row(a);
                  if (r.size() <= at) return text(none);
-@@ -2144,17 +2248,11 @@
+@@ -2144,17 +2245,11 @@
          static_fn(*cls, "GetCountry", named(0x0E, &ProgramTables::countries, "none", 0));
          static_fn(*cls, "GetCategory", named(0x11, &ProgramTables::categories, "no categorised", 100));
          static_fn(*cls, "GetCarLogoName", named(0x10, &ProgramTables::tuners, "none", 0));
 -        static_fn(*cls, "IsStrange", [row](Vm&, const Value&, Args a) {
-+        static_fn(*cls, "IsStrange", [row, at = 0x11 + shift](Vm&, const Value&, Args a) {
-             const ByteSpan r = row(a);
+-            const ByteSpan r = row(a);
 -            return number(r.size() > 0x11 && r[0x11] >= 100);
 -        });
 -        // (Ours: a mod's car takes its type from its donor, and type 2 only keeps the driver and the open body in a full field here:
 -        // the menus' limits for those cars, no event halls and a grid of two, are the disc's cars' alone.)
 -        static_fn(*cls, "GetOpenModelType", [row, d](Vm&, const Value&, Args a) {
--            const ByteSpan r = row(a);
++        static_fn(*cls, "IsStrange", [row, at = 0x11 + shift](Vm&, const Value&, Args a) {
+             const ByteSpan r = row(a);
 -            const int type = r.size() > 0x14 ? r[0x14] : 0;
 -            return number(type == 2 && !a.empty() && d->db && d->db->mod_cars().def(a[0].to_string()) ? 0 : type);
--        });
 +            return number(r.size() > at && r[at] >= 100);
-+        });
+         });
 +        static_fn(*cls, "GetOpenModelType", byte_at(0x14 + shift));
          static_fn(*cls, "NotForSell", [n, stock = flag(0)](Vm& vm, const Value& self, Args a) {
              if (n->config.campaign && campaign_price(*n, arg_text(a, 0))) return number(0);
              return stock(vm, self, a);
-@@ -2337,6 +2435,15 @@
+@@ -2337,6 +2432,15 @@
              if (r.size() < 0x0C || !units) return text("");
              return text(units->at(u32(r[8]) | u32(r[9]) << 8 | u32(r[10]) << 16 | u32(r[11]) << 24));
          });
@@ -739,7 +736,7 @@
          static_fn(*cls, "GetID", [d, n](Vm&, const Value&, Args a) {
              db::SpecDb* db = d->get(n->config);
              const db::Labels* labels = db ? db->labels("COURSE") : nullptr;
-@@ -2393,7 +2500,7 @@
+@@ -2393,7 +2497,7 @@
          cls->construct = [r = &rt](Vm&, Args a) {
              auto c = std::make_shared<Object>("MColorObject");
              // (a named color of the online public test's, by its number or its name: the parts become that color's)
@@ -1960,12 +1957,12 @@
          if (const std::time_t t = host::mtime(p.string()).value_or(0); last.empty() || t > newest) last = p.string(), newest = t;
      }
      return last;
-@@ -510,7 +501,7 @@ void install_replay_list(GameNatives& n, Object& manager, const std::string& mod
+@@ -509,8 +500,6 @@ void install_replay_list(GameNatives& n, Object& manager, const std::string& mod
+         std::weak_ptr<Object> weak = f;
          auto save = [s, files, over, made, weak, np, mode](Vm&, const Value&, Args) {
              const std::shared_ptr<Object> o = weak.lock();
-             // (Over one of Gran Turismo 4's own: that one goes, a new one is written.)
+-            // (Over one of Gran Turismo 4's own: that one goes, a new one is written.)
 -            if (!over->empty() && std::filesystem::path(*over).extension() != ".gt4rrep") remove_replay(*over), over->clear();
-+            if (!over->empty() && std::filesystem::path(*over).extension() != ".ttrp") remove_replay(*over), over->clear();
              const bool ok = o && s->pending_replay && s->pending_replay->save && s->pending_replay->save(o->get("title").to_string(), *over);
              over->clear();
              *files = replays_for(*np, mode), made->clear();

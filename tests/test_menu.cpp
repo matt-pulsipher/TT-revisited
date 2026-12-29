@@ -74,6 +74,22 @@ struct Scripts {
     }
 };
 
+// Menu installs callbacks that keep both objects' addresses. Boot the
+// runtime before the menu, then start the boot project and update once.
+struct BootedMenu {
+    Runtime rt;
+    Menu menu;
+    BootedMenu(const Scripts& files,const Runtime::Config& cfg,const Events& book)
+        :rt(files,cfg),menu(boot(rt),book) {
+        rt.start_project("boot");
+        rt.update();
+    }
+    static Runtime& boot(Runtime& rt) {
+        rt.boot();
+        return rt;
+    }
+};
+
 struct Page {
     Runtime& rt;
     void step(int frames) {
@@ -426,11 +442,7 @@ void direct_options(const Scripts& files,const Events& book,const string& dir) {
         seed.save_options();
     }
     for(int port:{0,1}) {
-        Runtime rt(files,cfg);
-        rt.boot();
-        Menu menu(rt,book);
-        rt.start_project("boot");
-        rt.update();
+        auto&& [rt,menu]=BootedMenu(files,cfg,book);
         const auto& g=rt.game();
         auto check_saved=[&] {
             check(g.option_text("game_zone")==book.release.zone,"config-tt region");
@@ -470,11 +482,7 @@ void direct_options(const Scripts& files,const Events& book,const string& dir) {
 // Exercise the same OptionsTiles as the desktop game, including both
 // answers to the script's question and navigation after the grid folds.
 void controller_pages(const Scripts& files,const Events& book,const string& dir) {
-    Runtime rt(files,files.config(dir));
-    rt.boot();
-    Menu menu(rt,book);
-    rt.start_project("boot");
-    rt.update();
+    auto&& [rt,menu]=BootedMenu(files,files.config(dir),book);
     rt.start_project("option");
     Page p{rt};
     OptionsTiles tiles;
@@ -610,11 +618,7 @@ void option_labels(Runtime& rt) {
 // page's keys. Reopen the options file through a new VM before checking
 // the effects. GT4R's two host dialogs are exercised separately.
 void option_changes(const Scripts& files,const Events& book,const string& dir) {
-    Runtime rt(files,files.config(dir));
-    rt.boot();
-    Menu menu(rt,book);
-    rt.start_project("boot");
-    rt.update();
+    auto&& [rt,menu]=BootedMenu(files,files.config(dir),book);
     Page p{rt};
     p.rt.start_project("option");
     p.step(175);
@@ -717,11 +721,7 @@ void arcade_access(const Scripts& files,gt4r::db::SpecDb& db,const Events& book,
     rider.selected=starter;
     rider.garage[starter][0]={};
     const auto first=slots.add(rider);
-    Runtime rt(files,files.config(dir));
-    rt.boot();
-    Menu menu(rt,book);
-    rt.start_project("boot");
-    rt.update();
+    auto&& [rt,menu]=BootedMenu(files,files.config(dir),book);
     auto& g=rt.game();
     check(g.available_cars==book.arcade_start && book.arcade_start.size()==tt::test::counts(book.release).starters && book.starters.size()==6,
           "Boot availability differs from the disc list");
@@ -774,11 +774,7 @@ void arcade_access(const Scripts& files,gt4r::db::SpecDb& db,const Events& book,
 // function and the native race code to decide every stock entry.
 void race_entries(const Scripts& files,const Events& book,const string& dir) {
     using script::Value;
-    Runtime rt(files,files.config(dir));
-    rt.boot();
-    Menu menu(rt,book);
-    rt.start_project("boot");
-    rt.update();
+    auto&& [rt,menu]=BootedMenu(files,files.config(dir),book);
     rt.start_project("ttmode");
     auto& vm=rt.vm();
     const auto check_entry=vm.lookup("TTmodeProject::getViolatedRegulation");
@@ -834,11 +830,7 @@ void garage_history(const Scripts& files,gt4r::db::SpecDb& db,const Events& book
     constexpr int first=GameState::kFirstDay;
     const string labels[]{starter.selected,"yamaha_tmax_rm_05","honda_cbr1000rr_rm_05",starter.selected};
     for(int pass=0;pass<3;++pass) {
-        Runtime rt(files,files.config(dir));
-        rt.boot();
-        Menu menu(rt,book);
-        rt.start_project("boot");
-        rt.update();
+        auto&& [rt,menu]=BootedMenu(files,files.config(dir),book);
         Card card(rt,menu,book,db,dir);
         check(card.resume(),"Read garage history");
         auto& state=rt.game();
@@ -897,11 +889,7 @@ void garage_history(const Scripts& files,gt4r::db::SpecDb& db,const Events& book
 
 void course_records(const Scripts& files,gt4r::db::SpecDb& db,const Events& book,const string& dir) {
     using script::Value;
-    Runtime rt(files,files.config(dir));
-    rt.boot();
-    Menu menu(rt,book);
-    rt.start_project("boot");
-    rt.update();
+    auto&& [rt,menu]=BootedMenu(files,files.config(dir),book);
     Card card(rt,menu,book,db,dir);
     Saves slots(dir,book);
     const string course="tt_tsukuba";
@@ -1325,11 +1313,7 @@ void rider_entry(const Scripts& files,const Events& book,const string& dir) {
 }
 
 void arcade_circles(const Scripts& files,const Events& book,const string& dir) {
-    Runtime rt(files,files.config(dir));
-    rt.boot();
-    Menu menu(rt,book);
-    rt.start_project("boot");
-    rt.update();
+    auto&& [rt,menu]=BootedMenu(files,files.config(dir),book);
     rt.start_project("arcade");
     Page p{rt};
     p.step(96);
@@ -1386,11 +1370,7 @@ void script_tests(const Scripts& files,gt4r::db::SpecDb& db,const Events& book,c
     rider.outfits.fill(rider.gear);
     const auto name=slots.add(rider);
     auto run=[&](auto test,bool reward=false) {
-        Runtime rt(files,files.config(dir));
-        rt.boot();
-        Menu menu(rt,book);
-        rt.start_project("boot");
-        rt.update();
+        auto&& [rt,menu]=BootedMenu(files,files.config(dir),book);
         Card card(rt,menu,book,db,dir);
         check(card.resume(),"Resume TT test rider");
         Page p{rt};
@@ -1843,11 +1823,7 @@ void career(const Scripts& files,gt4r::db::SpecDb& db,const Events& book,const s
     initial.days=2;
     const auto file=saves.add(initial);
     auto podium=[&](const string& name,auto results) {
-        Runtime rt(files,files.config(dir));
-        rt.boot();
-        Menu menu(rt,book);
-        rt.start_project("boot");
-        rt.update();
+        auto&& [rt,menu]=BootedMenu(files,files.config(dir),book);
         Card card(rt,menu,book,db,dir);
         check(card.resume(),"Resume before "+name);
         card.start_event();
@@ -1912,11 +1888,7 @@ void career(const Scripts& files,gt4r::db::SpecDb& db,const Events& book,const s
         // even when qualifying changes the grid.
         const List labels{player,pool.at(3).car,pool.at(4).car,pool.at(5).car};
         for(unsigned round=0;round<2;++round) {
-            Runtime rt(files,files.config(dir));
-            rt.boot();
-            Menu menu(rt,book);
-            rt.start_project("boot");
-            rt.update();
+            auto&& [rt,menu]=BootedMenu(files,files.config(dir),book);
             Card card(rt,menu,book,db,dir);
             check(card.resume(),"Missing championship save");
             if(!round) {

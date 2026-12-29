@@ -1096,10 +1096,7 @@ int main(int argc,char** argv)try {
     auto image=tt::mount(*file);
     gt3r::Volume v(image,0,image.size(),"TT.VOL");
     auto db=tt::database(v);
-    tt::tour::Events book(db,[&](const string& path)->std::optional<gt3r::Bytes>{
-        if(auto* entry=v.find(path))return v.read(*entry);
-        return {};
-    });
+    tt::tour::Events book(db,tt::volume_reader(v));
     if(card) {
         card_edits(argv[3],argv[4],book,db);
         return 0;

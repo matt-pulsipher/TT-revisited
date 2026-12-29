@@ -109,7 +109,7 @@ struct SignalBoard {
 struct Entry {
     gt3r::rules::Steward steward;
     int laps=0, place=0, falls=0, resets=0;
-    u32 best=0, last=0, stamp=0, time=0, split=0, split_at=0, previous_best=0;
+    u32 best=0, last=0, stamp=0, time=0, split=0, split_at=0;
     unsigned sector=0;
     std::array<timing::SectorTime,16> sectors;
     timing::LapTimes current_lap,best_lap;
@@ -124,7 +124,7 @@ struct Entry {
     timing::ChallengeBoard board;
     bool on_clock=false, cone_hit=false;
     std::string fault;
-    float station=0,furthest=0,progress=0,previous=0;
+    float station=0,progress=0,previous=0;
     bool manual_reset=false; // Revisited's host action excludes the lap from records
     bool finished=false, failed=false, leading=false;
     bool crashed=false, relocated=false, scored=false, improved=false;
@@ -259,7 +259,6 @@ public:
     // canReplay depends on elapsed milliseconds, even on a failed ride.
     bool can_replay() const {return !rules.disqualify || elapsed()>2000;}
     u32 lap_time(size_t i) const;
-    float progress(size_t i) const;
     unsigned sign() const;
     bool right(unsigned index) const {return ((unsigned(rules.pattern)>>(index&31))&1)!=0;}
     u32 result_time() const;

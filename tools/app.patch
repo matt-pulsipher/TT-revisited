@@ -2344,26 +2344,20 @@
      void draw(menu::Project& project, const LiveWidget& page, float x, float y, float scale, int state, const Affine& base = {}, float opacity = 1) {
          use(project);
          ox_ = x, oy_ = y, scale_ = scale, page_ = page.name, widgets_drawn = 0, m_ = base;
--        if (menu_frame % 60 == 0) {
--            for (auto it = textures_.begin(); it != textures_.end();)
 +        runtime_ = page.runtime;
-+        if (menu_frame % 60 == 0)
-+            for (auto it = textures_.begin(); it != textures_.end();) {
+         if (menu_frame % 60 == 0) {
+             for (auto it = textures_.begin(); it != textures_.end();)
                  if (menu_frame > it->second.used + 600) SDL_DestroyTexture(it->second.texture), it = textures_.erase(it);
                  else ++it;
--        }
-+            }
+         }
          for (auto it = tips_.begin(); it != tips_.end();) // tips not shown for ten seconds
              if (menu_frame > it->second.seen + 600) it = tips_.erase(it);
              else ++it;
--        if (menu_frame % 60 == 0) { // the sizes of faces not measured for ten seconds
--            for (auto it = measured_.begin(); it != measured_.end();)
-+        if (menu_frame % 60 == 0) // the sizes of faces not measured for ten seconds
-+            for (auto it = measured_.begin(); it != measured_.end();) {
+         if (menu_frame % 60 == 0) { // the sizes of faces not measured for ten seconds
+             for (auto it = measured_.begin(); it != measured_.end();)
                  if (menu_frame > it->second.seen + 600) it = measured_.erase(it);
                  else ++it;
--        }
-+            }
+         }
          const Rect whole{0, 0, 640, 480};
          set_clip(whole);
          over_.clear();
@@ -3596,17 +3590,6 @@
      const bool pinch = zoom && zoom->take_pinch();
      for (const gt3r::PointerInput::Action& a : actions) {
          if (pinch && a.finger) {
-@@ -92,8 +92,8 @@
-         }
-     }
- }
--inline void menu_pointer_frame(App& app, menu::Runtime& rt, const std::vector<menu::DrawnBox>& boxes, menu::PointerDrag& drag, float x, float scale) {
--    menu_pointer_actions(app.pointer(), rt, boxes, drag, x, scale);
-+inline void menu_pointer_frame(App& app, menu::Runtime& rt, const std::vector<menu::DrawnBox>& boxes, menu::PointerDrag& drag, float x, float scale, float y = 0) {
-+    menu_pointer_actions(app.pointer(), rt, boxes, drag, x, scale, nullptr, y);
- }
-
- } // namespace gt4r
 --- a/menu_loading.h
 +++ b/menu_loading.h
 @@ -1,13 +1,9 @@
@@ -3992,7 +3975,7 @@
                  gt3r::menu_row(ui, r, action, ">", selected, false, true, held);
                  return;
              }
-@@ -322,88 +327,80 @@
+@@ -322,88 +327,79 @@
      // A path from the system's window or a file dropped on ours.
      FileWindow files_;
      std::string dropped_;
@@ -4013,7 +3996,7 @@
 -        open_path(path);
 +        // Popups have callbacks into this rider and a direct editor
 +        // returns to Saved Games on close. Only import from the list.
-+        if (editing() || confirm_.active) fail("Return to the Save editor list before importing a file.");
++        if (editing()) fail("Return to the Save editor list before importing a file.");
 +        else open_card(path,RiderEdit::Source::Import);
 +        return true;
      }
@@ -4119,7 +4102,6 @@
 +        else read_list();
 +    }
 +    void save(bool copy=false) {
-+        if (!editing())return;
 +        if (!copy && !document_->slot().empty() && !document_->changed()) {
 +            edited_=false;
              return done("No changes to save.");

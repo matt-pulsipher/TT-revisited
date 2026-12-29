@@ -104,6 +104,16 @@ tt::race::Rules RidePlan::rules(const tour::Events& events)const {
             }):mode==Mode::Championship;
         if(disabled)condition&=~1u;
     }
+    const auto options=[&](tt::race::Rules& r) {
+        r.event_setup=event_setup;
+        r.use_class_grip=class_grip;
+        r.course_start=course_start;
+        r.line_start=line_start;
+        r.strict_judgment=strict_judgment;
+        r.active_steering=active_steering;
+        r.steering_type=steering_type;
+        r.condition_mask=condition;
+    };
     if(!event.empty()) {
         const auto& race=events.event(event);
         if(track!=race.data.course)throw FormatError("Incorrect course for scheduled race");
@@ -114,33 +124,19 @@ tt::race::Rules RidePlan::rules(const tour::Events& events)const {
             r.wear=motion::Fields(0x6c);
         }
         if(!event_rules || !row_limits)r.limits={};
-        r.event_setup=event_setup;
-        r.use_class_grip=class_grip;
-        r.course_start=course_start;
-        r.line_start=line_start;
-        r.strict_judgment=strict_judgment;
-        r.active_steering=active_steering;
-        r.steering_type=steering_type;
+        options(r);
         r.places=places;
-        r.condition_mask=condition;
         return r;
     }
     tt::race::Rules r;
-    r.event_setup=event_setup;
+    options(r);
     if(r.training(track))throw FormatError("Enter this course through License School");
-    r.use_class_grip=class_grip;
-    r.strict_judgment=strict_judgment;
     r.players=split()?2:1;
-    r.active_steering=active_steering;
-    r.steering_type=steering_type;
     r.trial=timed();
     r.course_experience=!events.no_experience.contains(track);
-    r.condition_mask=condition;
     r.practice=mode==Mode::Practice;
     r.solo_recording=solo_recording;
     r.practice_entries=int(grid.size()+1);
-    r.course_start=course_start;
-    r.line_start=line_start;
     r.laps=laps;
     r.standing=standing;
     r.penalty_seconds=penalty;
