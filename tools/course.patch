@@ -1,33 +1,33 @@
 --- a/course_lines.h
 +++ b/course_lines.h
-@@ -63,6 +63,10 @@ public:
+@@ -74,6 +74,10 @@
      // 0x46B480 in the program's arithmetic: line k's place at course distance s (any lap), from the span around point `hint`;
      // false (the outputs kept) where the line has none.
-     bool place(int line, int hint, gt3r::ee::F s, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h) const;
+     bool place(int line, int hint, gt3r::ee::F s, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h, DistanceSample* sample = nullptr) const;
 +    // TT 437788 always calls 438148, even when returning to the pit line.
 +    bool place_cyclic(int line, int hint, gt3r::ee::F s, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h) const {
-+        return place_at(line, hint, s, nullptr, x, y, h, true);
++        return place_at(line, hint, s, nullptr, x, y, h, nullptr, true);
 +    }
      // The online public test's 0x2DE920: the place `along` meters on along the line from its place at course distance s (the
      // stop line: at course distance s + along).
-     bool place_along(int line, int hint, gt3r::ee::F s, gt3r::ee::F along, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h) const;
-@@ -94,7 +98,7 @@ public:
+     bool place_along(int line, int hint, gt3r::ee::F s, gt3r::ee::F along, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h, DistanceSample* sample = nullptr) const;
+@@ -98,7 +102,7 @@
      const RoadGround* ground() const { return ground_; }
 
  private:
--    bool place_at(int line, int hint, gt3r::ee::F s, const gt3r::ee::F* along, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h) const;
-+    bool place_at(int line, int hint, gt3r::ee::F s, const gt3r::ee::F* along, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h, bool cyclic = false) const;
+-    bool place_at(int line, int hint, gt3r::ee::F s, const gt3r::ee::F* along, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h, DistanceSample* sample) const;
++    bool place_at(int line, int hint, gt3r::ee::F s, const gt3r::ee::F* along, gt3r::ee::F& x, gt3r::ee::F& y, gt3r::ee::F& h, DistanceSample* sample, bool cyclic = false) const;
      void prepare(int k);
      int span(int k, int hint, float s, int& from, int& to) const;
 
 --- a/course_lines.cpp
 +++ b/course_lines.cpp
-@@ -342,13 +342,13 @@ bool CourseLines::place_along(int line, int hint, F s, F along, F& x, F& y, F& h
-     return place_at(line, hint, s, &along, x, y, h);
+@@ -263,13 +263,13 @@
+     return place_at(line, hint, s, &along, x, y, h, sample);
  }
 
--bool CourseLines::place_at(int line, int hint, F s, const F* along, F& x, F& y, F& h) const {
-+bool CourseLines::place_at(int line, int hint, F s, const F* along, F& x, F& y, F& h, bool cyclic) const {
+-bool CourseLines::place_at(int line, int hint, F s, const F* along, F& x, F& y, F& h, DistanceSample* sample) const {
++bool CourseLines::place_at(int line, int hint, F s, const F* along, F& x, F& y, F& h, DistanceSample* sample, bool cyclic) const {
      if (line < 0 || line > 7) return false;
      const std::vector<LinePoint>& p = lines_[size_t(line)];
      if (p.empty()) return false;

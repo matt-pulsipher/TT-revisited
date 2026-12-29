@@ -2116,9 +2116,10 @@ end
         recipes.mkdir(parents=True)
         (recipes / "club_ring.ini").write_text("[course]\nname = Club Ring\nbase = tt_tsukuba\n")
         # Quick race, Bike database and Home share one catalog. Turning a mod off replaces it.
+        # The one installed mod is last, below the install and editor actions.
         log = self.run_game("host_pages", "wait40,down,wait9,cross,wait60,triangle,wait12," + "down,wait9," * 3 +
                             "cross,wait60,triangle,wait12,right,wait9,up,wait9,up,wait9,shot:host_home,cross,wait40," +
-                            "down,wait9," * 4 + "cross,wait20,shot:host_mod,cross,wait20,triangle,wait12,triangle,wait12,"
+                            "down,wait9," * 8 + "left,wait20,cross,wait20,shot:host_mod,triangle,wait12,triangle,wait12,"
                             "left,wait9,up,wait9,cross,wait60,shot:host_quick,triangle,wait12,cross,wait60", screen="hub")
         self.assertEqual(re.findall(r"TT catalog (\w+) bikes=(\d+) tracks=(\d+)", log),
                          [("US", "132", "43"), ("US", "132", "42")])
