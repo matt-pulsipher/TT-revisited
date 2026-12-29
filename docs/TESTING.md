@@ -22,7 +22,9 @@ skip the platform builds.
 Linux, Windows and macOS build the app and test tools and run both
 [suites without a disc](#tests-without-a-disc). Android uploads a debug APK
 for arm64-v8a and adds x86_64 outside pull requests. The unsigned iOS check
-uses Ninja and also builds with Xcode outside pull requests.
+uses Ninja and also builds with Xcode outside pull requests. Pull requests
+skip macOS and iOS, which run on `master` (GitHub's hosted Mac runners are
+few).
 
 Use **Actions → build → Run workflow** to check all platforms or pick one.
 The macOS option includes iOS. For packages and signed builds, see
