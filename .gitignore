@@ -81,3 +81,7 @@ compile_commands.json
 *.apk
 /android/app/build-quest/
 /android/app/.cxx-quest/
+
+# Optional local RetroAchievements session
+retroachievements.login
+retroachievements.login.tmp

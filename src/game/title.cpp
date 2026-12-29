@@ -65,6 +65,7 @@ class Title final:public RaceProjects {
 public:
     explicit Title(App& app,Entry entry=Entry::PowerOn)
         :RaceProjects(app),new_from_library(entry==Entry::NewRider) {
+        app.achievements.reset_progress();
         start("boot");
         runtime.update();
         if(entry==Entry::NewRider) {

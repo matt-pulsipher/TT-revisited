@@ -551,6 +551,9 @@ void Session::begin(bool demo) {
             if(!before_goal && e.station>=field.length*.5f)crossings=0;
             e.sector=0;
         }
+        // A long flying start can begin before the last split. The clock
+        // still needs a Start gate on the first crossing, even in that sector.
+        if(!preset && rules.trial && !e.on_clock)crossings=0;
         s.half(0x4cc,crossings);
         s.byte(0x4ce,e.sector);
         // 30B184..D0 tests the signed start before normalizing it.

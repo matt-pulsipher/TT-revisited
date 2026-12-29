@@ -35,7 +35,7 @@ class FitTest(unittest.TestCase):
 
     @unittest.skipUnless(DISC, "Set TTR_DISC to the TT US 1.00 ISO")
     def test_riding_and_recovery(self):
-        for scenario in ("parked", "recovery", "trial"):
+        for scenario in ("parked", "recovery", "trial", "achievements"):
             with self.subTest(scenario=scenario):
                 subprocess.run([BUILD / ("tt_ride_test" + SUFFIX), DISC, scenario], check=True, timeout=120)
 
