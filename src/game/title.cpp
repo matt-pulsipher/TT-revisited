@@ -46,6 +46,16 @@ class Title final:public RaceProjects {
         // Prefer the unused bar beside the 4:3 picture. On narrower
         // screens reserve the upper corner, clear of the title choices.
         shortcut={left,std::max(4.f,y+3),w,app.touch_ui()?45.f:32.f};
+        // The player's menu pad can put L1 and Select in this corner.
+        const auto controls=app.touch_control_bounds();
+        for(bool moved=true;moved;) {
+            moved=false;
+            for(const auto& c:controls)
+                if(shortcut.x<c.x+c.w && c.x<shortcut.right() && shortcut.y<c.y+c.h && c.y<shortcut.bottom()) {
+                    shortcut.y=c.y+c.h+4;
+                    moved=true;
+                }
+        }
         ui.touch_first(shortcut);
         const auto face=gt3r::inset(shortcut,1,(shortcut.h-28)/2);
         ui.fill(face.x,face.y,face.w,face.h,{31,33,36,224});

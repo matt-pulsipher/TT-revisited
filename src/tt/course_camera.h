@@ -10,6 +10,7 @@ namespace tt::view {
 class CourseCamera {
 public:
     void reset() { *this=CourseCamera{}; }
+    void request(int record) {reset(); requested=record;}
     bool step(const gt4r::race::ReplayScript& script,Record state,Record points,
               int crossings,float length,gt4r::ProgramRandom& random,float zoom=1);
     // Returns true when this screen used the course camera instead
@@ -39,6 +40,7 @@ private:
         F step(F target,F follow,gt4r::ProgramRandom& random);
     };
     const gt4r::race::ReplayRecord* current=nullptr;
+    int requested=-1;
     bool fresh=false,late=false,ended=false;
     int frame=0;
     float dissolve=0;

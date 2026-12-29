@@ -25,6 +25,23 @@ void RiderPose::clear() {
     height=stature;
 }
 
+NearestBike nearest_bike(const motion::Field& field,unsigned slot,posture::V3 from) {
+    NearestBike result;
+    F best{};
+    for(const auto& m:field.bikes) {
+        const auto v=m.state.read();
+        if(v.byte(0x460)==slot || v.byte(0x461))continue;
+        const posture::V3 position{v(0x7f0),v(0x7f4),v(0x7f8)};
+        const auto d=position-from;
+        const auto distance=posture::dot(d,d);
+        if(!result.found || distance<best) {
+            best=distance;
+            result={true,position};
+        }
+    }
+    return result;
+}
+
 // 3B2CB8 and 3B4010 read the previous fitted skeleton. Keep the
 // knee angles, world coordinates and signed head angle across ticks.
 void RiderPose::observe(const posture::Skeleton& previous) {
@@ -258,8 +275,8 @@ void RiderPose::update(const motion::Machine& bike,const BikeRig& rig,const moti
         gaze.line_point=posture::rotate(gaze.to_bike,line-gaze.position);
         gaze.line_azimuth=posture::atan2(gaze.line_point.x,-gaze.line_point.z);
     }
-    // 3BDD78 keeps the first closest eligible slot. 3BA628 can
-    // still look at a named slot even when it was skipped here.
+    // 3BA628 can still look at a named slot even when it was
+    // skipped as the nearest bike.
     fall::RiderGestureInput g;
     g.seat_zero=!passenger;
     g.countdown=b.state.byte(0x4dc)!=0;
@@ -278,19 +295,14 @@ void RiderPose::update(const motion::Machine& bike,const BikeRig& rig,const moti
     std::array<fall::GazeBike,8> bikes{};
     if(field && (!g.solo || gesture==6)) {
         unsigned n=0;
-        F best{};
         for(const auto& m:field->bikes) {
             const auto v=m.state.read();
-            const posture::V3 position{v(0x7f0),v(0x7f4),v(0x7f8)};
-            bikes.at(n++)={v.byte(0x460),position};
-            if(g.solo || v.byte(0x460)==b.state.byte(0x460) || v.byte(0x461))continue;
-            const auto d=position-gaze.position;
-            const auto distance=posture::dot(d,d);
-            if(!g.nearest_found || distance<best) {
-                best=distance;
-                g.nearest_found=true;
-                g.nearest=posture::rotate(gaze.to_bike,d);
-            }
+            bikes.at(n++)={v.byte(0x460),{v(0x7f0),v(0x7f4),v(0x7f8)}};
+        }
+        if(!g.solo) {
+            const auto other=nearest_bike(*field,b.state.byte(0x460),gaze.position);
+            g.nearest_found=other.found;
+            if(other.found)g.nearest=posture::rotate(gaze.to_bike,other.position-gaze.position);
         }
         gaze.bikes=std::span(bikes).first(n);
     }

@@ -1,5 +1,6 @@
 #pragma once
 #include "game/project.h"
+#include "game/ride_parts.h"
 #include "tt/card.h"
 #include <random>
 #include "game/bike_stage.h"
@@ -10,6 +11,8 @@ namespace tt::game {
 // commands. Keep the same VM and menu stack on both sides of a ride.
 class RaceProjects:public ProjectScreen {
     std::string quick_page, parent_project;
+    // A closing ride leaves its course and bikes here for the quick page behind it.
+    const std::shared_ptr<RideParts> parts=std::make_shared<RideParts>();
     std::unique_ptr<TrackScreen> track;
     bool playing=false,options=false,setting=false,loading_ghost=false,watching=false,developing=false;
     bool attracting=false;

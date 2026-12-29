@@ -35,6 +35,7 @@
 #include "gt4r/race/race_flow.h"
 #include "gt4r/formats/course/course_file.h"
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 
@@ -144,6 +145,50 @@ struct Page {
         check(scene && scene->groups.at(1).models.at(1)=="/rider/menu/"+code,"Helmet preview "+code);
     }
 };
+
+// A race reads every detail level together. Each must match the level
+// read alone, and use the pictures already decoded for the nearest one.
+void detail_levels(gt3r::Volume& vol,const Events& book) {
+    using M=tt::Motorcycle;
+    size_t bikes=0,shared=0;
+    for(const auto& [label,bike]:book.bikes) {
+        if(bikes++%4)continue;
+        const auto name="car/open/"+bike.model;
+        const auto file=tt::require(vol,name),paint=tt::require(vol,name+".pat");
+        const auto tag=M::plate(file);
+        const auto plate=tag.empty()?Bytes{}:tt::require(vol,tag);
+        const auto together=M::levels(file,paint,0,0,3,plate,true);
+        const auto& near=together[0];
+        for(int lod=1;lod<3;++lod) {
+            const auto& next=together[size_t(lod)];
+            const auto alone=M::read(file,paint,0,lod,plate,true);
+            check(next.tire_meshes==alone.tire_meshes && next.script_state.registers==alone.script_state.registers,
+                  "Motorcycle level state "+label);
+            for(int part=0;part<M::Count;++part) {
+                const auto &a=next.parts[part],&b=alone.parts[part];
+                check(a.meshes.size()==b.meshes.size() && a.textures.size()==b.textures.size(),"Motorcycle level parts "+label);
+                for(size_t i=0;i<a.textures.size();++i)
+                    check(a.textures[i].name==b.textures[i].name && a.textures[i].rgba==b.textures[i].rgba,"Motorcycle level picture "+label);
+                for(size_t i=0;i<a.meshes.size();++i) {
+                    const auto &x=a.meshes[i],&y=b.meshes[i];
+                    check(x.vertices.size()==y.vertices.size() && x.indices==y.indices && x.primitives.size()==y.primitives.size() &&
+                          !std::memcmp(x.vertices.data(),y.vertices.data(),x.vertices.size()*sizeof(x.vertices[0])),
+                          "Motorcycle level mesh "+label);
+                    for(size_t k=0;k<x.primitives.size();++k)
+                        check(x.primitives[k].texture==y.primitives[k].texture && x.primitives[k].flags==y.primitives[k].flags,
+                              "Motorcycle level draw "+label);
+                }
+                // The engine writes a new copy of each cut-out picture (_cutk) for every model.
+                for(const auto& t:a.textures)for(const auto& n:near.parts[part].textures)
+                    if(t.name==n.name && t.rgba==n.rgba && !t.name.ends_with("_cutk")) {
+                        check(t.rgba.data()==n.rgba.data(),"Decoded a motorcycle picture twice "+label);
+                        ++shared;
+                    }
+            }
+        }
+    }
+    check(shared>bikes,"Motorcycle levels share no pictures");
+}
 
 void models(gt3r::Volume& vol,gt4r::db::SpecDb& db,const Events& book) {
     size_t count=0, gears=0,parts=0, scripts=0, gauges=0, forks=0, numbered=0;
@@ -2018,6 +2063,7 @@ int main(int argc,char** argv)try {
     }
     challenge_turntable();
     models(v,db,book);
+    detail_levels(v,book);
     script_tests(files,db,book,directory.string());
     return 0;
 } catch(const std::exception& e) {
