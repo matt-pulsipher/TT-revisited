@@ -25,7 +25,7 @@ class FitTest(unittest.TestCase):
         subprocess.run([BUILD / ("tt_rig_test" + SUFFIX)], check=True, timeout=10)
 
     def test_fall_components(self):
-        for name in ("fall", "rider_launch", "rider_contacts", "rider_joints",
+        for name in ("fall", "recovery", "rider_launch", "rider_contacts", "rider_joints",
                      "rider_constraints", "rider_writeback", "rider_walls",
                      "rider_velocity", "rider_clip", "rider_grips", "rider_shift",
                      "rider_stride", "rider_feet", "rider_lean", "rider_gaze",

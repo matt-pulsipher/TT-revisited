@@ -131,7 +131,9 @@ class UnpackTest(unittest.TestCase):
     def test_program_extract(self):
         with tempfile.TemporaryDirectory() as folder:
             out_bin = Path(folder) / "program.bin"
-            dry = run("--program", "--dry-run", TT)
+            pathless = run("--program", "--dry-run", TT)
+            self.assertEqual(pathless.returncode, 0, pathless.stderr)
+            dry = run("--program", "--dry-run", TT, out_bin)
             self.assertEqual(dry.returncode, 0, dry.stderr)
             dkv = parse_kv(dry.stdout)
             self.assertEqual(dkv["load_address"], "0x00100000")

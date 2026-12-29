@@ -1292,14 +1292,14 @@
          if (m.texture_count() != 0) add(count_text(m.texture_count(), "texture", "textures"));
          if (!m.shaders.empty()) add(count_text(m.shaders.size(), "shader pass", "shader passes"));
          return out.empty() ? "No supported files found" : out;
-@@ -1216,23 +1171,8 @@
+@@ -1216,24 +1171,9 @@
              });
          }
          rows_.action("Export textures", "Create a texture pack", "export", [this, a] {
 -            question_.ask("Export textures?", {"Export car, course and character textures as PNG files.", "This takes a few minutes and requires about 1 GB.", Ui::elide(dump_dir(*a), 340)}, "Export", "Cancel",
 +            question_.ask("Export textures?", {"Export bike, course and rider textures as PNG files.", "This takes a few minutes and requires about 1 GB.", Ui::elide(dump_dir(*a), 340)}, "Export", "Cancel",
                            [this, a] { dump_.start(*a, dump_dir(*a)); });
--        });
+         });
 -        rows_.action("Add a PCSX2 texture pack", "Folder or ZIP", "choose source", [this, a] {
 -            if (pack_picking_ || save_picking_ || job_ || dump_.running()) return;
 -            question_.ask("Add a PCSX2 texture pack",
@@ -1314,9 +1314,10 @@
 -                              pack_picking_ = gt3r::platform::start_folder_pick(a->window(), "", gt3r::platform::FolderUse::Saves);
 -                              if (!pack_picking_) say("Could not open the folder picker.", true);
 -                          });
-         });
+-        });
          if (!app.vfs() || app.vfs()->mods().empty()) return;
          rows_.heading("Mods higher in the list take priority");
+         for (const settings::ModPlace& place : places(app))
 @@ -1248,7 +1188,7 @@
                          rows_.selected = rows_.scroll.first = 0;
                      };
@@ -1335,7 +1336,7 @@
          if (m->for_disc) {
              if (!single) rows_.choice("Status", {"Disabled", "Enabled"}, m->enabled, [a, id](size_t i) { a->set_mod_enabled(id, i == 1); });
          } else {
-@@ -1339,25 +1279,12 @@
+@@ -1339,22 +1279,11 @@
          rows_.info("Contents", contents(*m));
          if (!m->author.empty()) rows_.info("Author", m->author);
          for (const std::string& line : Ui::wrap(m->description, 560)) rows_.info(line, "");
@@ -1355,15 +1356,11 @@
          mod_makers(app, *m);
          mod_cars(app, *m);
          mod_events(app, *m);
--    }
--    // A mod's shader passes that are not drawn (the engine's render/mod_shaders.h), each with the first of the compiler's
--    // messages (all of them in the log).
 +        if (!m->liveries.empty()) rows_.info("Custom liveries", "Unsupported");
-+    }
-     void mod_shader_errors(App& app, const gt3r::ModInfo& m) {
-         gt3r::render::ModShaders* shaders = app.gpu() ? app.gpu()->mod_shaders() : nullptr;
-         if (!shaders || !m.active()) return;
-@@ -1367,42 +1294,9 @@
+     }
+     // A mod's shader passes that are not drawn (the engine's render/mod_shaders.h), each with the first of the compiler's
+     // messages (all of them in the log).
+@@ -1367,42 +1296,9 @@
              rows_.info((slash == std::string::npos ? e.path : e.path.substr(slash + 1)) + " is not drawn", e.message.substr(0, e.message.find('\n')));
          }
      }
@@ -1408,7 +1405,7 @@
      }
      // A mod's makers (formats/db/mod_makers.h): each one's name, or why it is not in the game.
      void mod_makers(App& app, const gt3r::ModInfo& m) {
-@@ -1414,7 +1308,7 @@
+@@ -1414,7 +1310,7 @@
              return;
          }
          if (sdb->prologue()) {
@@ -1417,7 +1414,7 @@
              return;
          }
          for (const db::ModMakers::Status& s : sdb->mod_makers().statuses()) {
-@@ -1429,14 +1323,14 @@
+@@ -1429,14 +1325,14 @@
      // A mod's cars (formats/db/mod_cars.h): each one's name, or why it is not in the game.
      void mod_cars(App& app, const gt3r::ModInfo& m) {
          if (m.cars.empty()) return;
@@ -1435,7 +1432,7 @@
              return;
          }
          for (const db::ModCarStatus& c : sdb->mod_cars().statuses()) {
-@@ -1466,9 +1360,7 @@
+@@ -1466,9 +1362,7 @@
          App* a = &app;
          const gt3r::ModInfo* m = find(app, id);
          if (!m) return;
@@ -1446,7 +1443,7 @@
              std::string error;
              a->course_ahead().forget(); // (it may be reading the mod's files)
              if (gt3r::remove_mod_folder(a->mods_dir(), id, &error)) say("Removed.");
-@@ -1485,18 +1377,6 @@
+@@ -1485,18 +1379,6 @@
          job_ = std::make_unique<InstallJob>(path, app.mods_dir(), app.data_dir() + "mods-staging");
      }
 
@@ -1465,11 +1462,10 @@
      static std::string dump_dir(App& app) { return app.data_dir() + "textures/" + app.disc()->info().key; }
 
      void poll(App& app) {
-@@ -1504,14 +1384,6 @@
-         if (archive_.take(path, error)) {
+@@ -1505,14 +1387,6 @@
              if (!error.empty()) say(error, true);
              else if (!path.empty()) install(app, path);
--        }
+         }
 -        if (pack_picking_) {
 -            if (const auto answer = gt3r::platform::take_folder_pick()) {
 -                pack_picking_ = false;
@@ -1477,10 +1473,11 @@
 -                if (answer->kind == Kind::Picked) register_pack(app, answer->path);
 -                else if (answer->kind != Kind::Cancelled) say("Could not keep access to the selected folder.", true);
 -            }
-         }
+-        }
          if (dump_.finished()) {
              std::string message = dump_.message();
-@@ -1561,6 +1433,8 @@
+             const bool ok = dump_.ok();
+@@ -1561,6 +1435,8 @@
          std::optional<gt3r::platform::DiscRecord> record;
      };
 
@@ -1489,7 +1486,7 @@
      bool scripted_ = false;
      int page_ = 0, list_row_ = 0, list_first_ = 0;
      bool look_again_ = true, discs_known_ = false, message_bad_ = false, previewing_ = false, asked_ = false;
-@@ -1579,12 +1453,9 @@
+@@ -1579,12 +1455,9 @@
          bool reachable = true;
      } saves_view_;
      bool save_picking_ = false;
@@ -1502,7 +1499,7 @@
      // Your cameras: the camera whose page is open (0: the list), one to select in the list, a new one the editor may save.
      int camera_page_ = 0, select_camera_ = 0, new_camera_ = 0;
      FileWindow camera_file_;
-@@ -1598,4 +1469,8 @@
+@@ -1598,4 +1471,8 @@
 
  std::unique_ptr<Screen> make_settings_screen(App& app, int page, const std::string& install) { return std::make_unique<SettingsScreen>(app, page, install); }
 

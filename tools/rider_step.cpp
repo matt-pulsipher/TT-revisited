@@ -109,9 +109,7 @@ struct Compare {
     }
 };
 
-// Put a test skin, its bind matrices and a skeleton in private low RAM.
-// The program's actual option getter supplies both interpolation tables.
-// 3E2C08 aligns the joint planes at full weight. A small nonzero tilt
+// 44F488 aligns the joint planes at full weight. A small nonzero tilt
 // can survive while its squared norm flushes to zero. Include both
 // sides of this boundary and compare the four raw quaternion words.
 int alignments(Ee& ref) {
@@ -137,6 +135,8 @@ int alignments(Ee& ref) {
     return check.bad!=0;
 }
 
+// Put a test skin, its bind matrices and a skeleton in private low RAM.
+// The program's actual option getter supplies both interpolation tables.
 int dimensions(Ee& ref) {
     constexpr u32 skin=0x80000,base=skin+0x1000,matrices=skin+0x2000;
     Compare c{ref,skin};

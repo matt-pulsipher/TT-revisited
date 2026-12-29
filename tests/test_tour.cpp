@@ -12,6 +12,7 @@
 #include "tt/race_grid.h"
 #include "base/file.h"
 #include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <numeric>
 
@@ -754,8 +755,15 @@ void test(const Events& book,const string& dir) {
     auto entries=store.list();
     check(entries.size()==2 && entries.front().active && !entries.back().active &&
           store.current()==entries.front().file,"Recover from an empty marker");
-    check(entries.front().when>entries.back().when || entries.front().file<entries.back().file,
-          "Sort equal save times by file");
+    namespace fs=std::filesystem;
+    const string low=std::min(third,reused),high=std::max(third,reused);
+    const auto when=fs::last_write_time(dir+"/riders/"+high);
+    fs::last_write_time(dir+"/riders/"+low,when);
+    entries=store.list();
+    check(entries.front().when==entries.back().when && entries.front().file==low,"Sort equal save times by file");
+    fs::last_write_time(dir+"/riders/"+low,when-std::chrono::seconds(10));
+    entries=store.list();
+    check(entries.front().when>entries.back().when && entries.front().file==high,"Sort newer saves first");
     same_active(store);
     replace("active","../export.ttr");
     replace(reused,"truncated");
@@ -852,8 +860,11 @@ void test(const Events& book,const string& dir) {
     check(!profile.owns(starter,1) && profile.owns(starter,0),"Remove only the specified paint");
     for(const auto& [label,b]:book.bikes)edit.arcade(label,true);
     check(profile.arcade_unlocks.size()+book.arcade_start.size()==book.bikes.size(),"Arcade availability");
+    auto kit=profile.closet;
+    for(const auto& [id,gear]:book.gear)if(gear.kind>=1 && gear.kind<=6)kit.insert(id);
+    check(kit.size()>profile.closet.size(),"Riding gear left to grant");
     edit.kit();
-    check(!profile.closet.empty() && profile.new_items.empty(),"Grant riding gear");
+    check(profile.closet==kit && profile.new_items.empty(),"Grant riding gear");
     rejects([&]{edit.clothing(profile.gear.suit,false);});
     check(edit.save().empty() && !edit.changed() && !edit.slot().empty(),"New rider");
     const auto name=edit.slot();

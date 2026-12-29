@@ -393,10 +393,6 @@ bool start_from_preview(Bytes& ram,const tt::Race& race,u32 manager,bool timer,b
     return career;
 }
 
-// A staged event, never reported as a live Challenge capture. Reuse
-// the loaded Tsukuba surface, AI database and seat objects. Replace
-// the menu inputs and models before either scheduler initializes a
-// bike. The reference still fits all three entries from the TT pool.
 // 3FB3F8 and 3FBB10. Build a real three-sheet Garage record. A
 // stock equipment block alone leaves byte 166 set on ordinary bikes.
 void garage_bike(Ee& e,u32 record,u32 id,int paint,int plate) {
@@ -516,6 +512,10 @@ void event_scene(Bytes& ram,tt::Race& race,db::SpecDb& db,gt3r::Volume& volume,
     e.read_bytes(0,ram.data(),ram.size());
 }
 
+// A staged event, never reported as a live Challenge capture. Reuse
+// the loaded Tsukuba surface, AI database and seat objects. Replace
+// the menu inputs and models before either scheduler initializes a
+// bike. The reference still fits all three entries from the TT pool.
 void tz250_grid(Bytes& ram,tt::Race& race,db::SpecDb& db,gt3r::Volume& volume,
                 const tt::tour::Events& events) {
     const auto& event=events.event("ttc01_yamaha_tz250_03");
@@ -1356,11 +1356,6 @@ int replay_exit(Check& check) {
     return check.failed.empty()?0:1;
 }
 
-// Use the captured player's real playlist and song IDs. Substitute only
-// stream I/O, the post-request audio poll and the result animation.
-// Drive the US school board and the corresponding Challenge subclass.
-// Leave vtable dispatch and the message queue in place. Substitute the
-// movie, trophy renderer and input record, then call the movie host.
 // Exercise CameraFinishType1 from the same slot the result board selects.
 // Compare the view basis and transformed eye as well as the lens and yaw.
 // A renderer matrix uses host floats, including world-space translation.
@@ -1378,6 +1373,7 @@ unsigned test_orbit(Check& check,u32 camera) {
     auto near=[&](const char* name,u32 i,u32 k,float a,float b,float limit) {
         if(!(std::abs(a-b)<=limit))check.difference(name,i,k,F(a).bits,F(b).bits);
     };
+    unsigned frames=0;
     for(unsigned i=1;i<=721;++i) {
         // Vary the substep and move the subject away from the origin.
         const float x=i/2.f,y=6.f-i/32.f,z=i-320.f;
@@ -1397,10 +1393,14 @@ unsigned test_orbit(Check& check,u32 camera) {
             const float d=element(0)*p.eye.x+element(1)*p.eye.y+element(2)*p.eye.z+element(3);
             near("orbit eye",i,4*j,d,0,.001f);
         }
+        ++frames;
     }
-    return 721;
+    return frames;
 }
 
+// Drive the US school board and the corresponding Challenge subclass.
+// Leave vtable dispatch and the message queue in place. Substitute the
+// movie, trophy renderer and input record, then call the movie host.
 int test_board(Check& check) {
     using gt3r::ee::F;
     using tt::race::TestBoard;
@@ -1572,9 +1572,6 @@ int test_board(Check& check) {
     return check.failed.empty()?0:1;
 }
 
-// Exercise TT's actual conductor, course and model-query readers with
-// the two disc lists. Only the input words and the scratch course/list
-// pointers below are staged. No captured sign or pose is fed to native.
 // Follow the License quick command table through the input and riding
 // form transfers. Stage the outfit selection and decoded guide record as
 // independent inputs. Stop before the scene transition or stream reader.
@@ -1724,6 +1721,9 @@ int license_entries(Check& check) {
     return check.failed.empty()?0:1;
 }
 
+// Exercise TT's actual conductor, course and model-query readers with
+// the two disc lists. Only the input words and the scratch course/list
+// pointers below are staged. No captured sign or pose is fed to native.
 int license_signs(Check& check,gt3r::Volume& volume) {
     using tt::motion::F;
     auto& ref=check.ref;
@@ -2185,6 +2185,7 @@ int arcade_options(Check& check,tt::race::Session& session) {
     // 3536F0 visits the two wheels in pairs. Give the two ends
     // different inputs so a repeated lookup cannot pass the check.
     constexpr u32 rgb=Ee::kStackTop-0x1000;
+    unsigned tires=0;
     for(unsigned n=0;n<256;++n) {
         for(unsigned wheel=0;wheel<2;++wheel) {
             const auto value=u8(wheel?255-n:n);
@@ -2196,6 +2197,7 @@ int arcade_options(Check& check,tt::race::Session& session) {
             ref.w32(rgb,0);
             ref.call(0x2e5d80,{Arg::ptr(b),Arg::integer(wheel),Arg::ptr(rgb),Arg::ptr(rgb+1),Arg::ptr(rgb+2)});
             check.difference("tire_color",wheel,n,gt4r::race::tire_color(level),ref.r32(rgb));
+            ++tires;
         }
     }
     // Isolate the steering read and movement latch from the rest of
@@ -2228,7 +2230,7 @@ int arcade_options(Check& check,tt::race::Session& session) {
             }
         }
     std::cout<<"steering-display="<<steering<<" ";
-    std::cout<<"tire-colors=512 clock-samples="<<samples<<" ";
+    std::cout<<"tire-colors="<<tires<<" clock-samples="<<samples<<" ";
     std::cout<<"arcade-options="<<check.step<<" contacts="<<hits<<" road="<<off<<" differences="<<check.failed.size()<<'\n';
     return !check.failed.empty();
 }
@@ -2253,7 +2255,7 @@ int free_race(Check& check,db::SpecDb& db,const tt::tour::Events& events) {
     const auto bikes=db.cars();
     tt::game::RidePlan plan;
     plan.mode=tt::game::Mode::Practice;
-    unsigned paints=0,sheets=0,bytes=0,disabled=0;
+    unsigned paints=0,sheets=0,bytes=0,disabled=0,words=0;
     for(size_t index=0;index<bikes.size();++index) {
         const auto& bike=bikes[index];
         const auto& other=bikes[(index+1)%bikes.size()];
@@ -2292,9 +2294,11 @@ int free_race(Check& check,db::SpecDb& db,const tt::tour::Events& events) {
                 ref.call(0x405ea0,{Arg::ptr(record),Arg::integer(plan.tune.rear_preload)});
             }
             ref.call(0x10b128,{Arg::ptr(manager)});
-            for(u32 off=0;off<32;off+=4)
+            for(u32 off=0;off<32;off+=4) {
                 check.difference("owned condition",sheet,off,off==0x14 && !(rules.condition_mask&1),
                                  ref.r32(player+0x1200+off));
+                ++words;
+            }
             for(unsigned slot=0;slot<2;++slot) {
                 const u32 at=(slot?rival:player)+0xfd8;
                 auto native=plan.equipment(db,events,slot?other.label:bike.label,slot);
@@ -2319,7 +2323,7 @@ int free_race(Check& check,db::SpecDb& db,const tt::tour::Events& events) {
                         ByteSpan(reinterpret_cast<const u8*>(label.c_str()),label.size()+1));
         }
     }
-    std::cout<<"conditions="<<sheets<<" disabled="<<disabled<<" free-race bikes="<<bikes.size()<<" paints="<<paints<<" sheets="<<sheets
+    std::cout<<"conditions="<<words/8<<" disabled="<<disabled<<" free-race bikes="<<bikes.size()<<" paints="<<paints<<" sheets="<<sheets
              <<" bytes="<<bytes<<" differences="<<check.failed.size()<<'\n';
     return !check.failed.empty();
 }

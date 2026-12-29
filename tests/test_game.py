@@ -165,7 +165,7 @@ class GameHarness:
         if stubs.exists():
             self.assertEqual(stubs.read_text()[:1500], "", f"Unresolved menu calls in {name}")
         for line in log.splitlines():
-            self.assertNotRegex(line, r"script error|TT menu:|no button named|--keys: could not read|TT stage [^:]+:")
+            self.assertNotRegex(line, r"script error|TT menu:|no (button|control) named|--keys: could not read|TT stage [^:]+:")
         for marker in expected:
             self.assertIn(marker, log, f"Missing {marker!r} in {name}. Last messages follow.\n{log[-1500:]}")
         pictures = [self.data / (key[5:] + ".png") for key in commands if key.startswith("shot:")]
@@ -536,15 +536,18 @@ class GameTest(GameHarness, unittest.TestCase):
         before = self.card.read_bytes(), active.read_bytes()
         imports = self.data / "imports"
         imports.mkdir(exist_ok=True)
-        # Unsupported files sort before the real import. A valid rider in
-        # each one makes this exercise filtering, independent of decoding.
-        for name in ("a.p2s", "b.bin", "c.ttrp", "rider.TtR"):
-            (imports / name).write_bytes(before[0])
+        # Unsupported files sort before the real import. A valid rider with
+        # its own name in each one makes this exercise filtering, independent of decoding.
+        files = {name: before[0].replace(b"\nrider = L\n", b"\nrider = " + letter + b"\n")
+                 for name, letter in (("a.p2s", b"A"), ("b.bin", b"B"), ("c.ttrp", b"C"), ("rider.TtR", b"L"))}
+        self.assertEqual(len(set(files.values())), len(files))
+        for name, data in files.items():
+            (imports / name).write_bytes(data)
         self.run_game("host_imported", "wait36,down,wait13,cross,wait21,shot:host_copy,start,wait24",
                       "TT editor saved rider-2.ttr backup=", screen="saveeditor")
         self.assertEqual(self.card.with_name("rider-2.ttr").read_bytes(), before[0])
         self.assertEqual((self.card.read_bytes(), active.read_bytes()), before)
-        self.assertTrue(all(path.read_bytes() == before[0] for path in imports.iterdir()))
+        self.assertEqual({path.name: path.read_bytes() for path in imports.iterdir()}, files)
         self.assertFalse((self.data / "replays").exists())
 
     def test_editor_file_picker(self):
@@ -839,7 +842,7 @@ class GameTest(GameHarness, unittest.TestCase):
         (blocked / "occupied").touch()
         log = self.run_game("blocked_day", free + "wait240,shot:failed_day,cross,wait161,shot:retry_day,"
                             "triangle,wait74,right,wait25,cross,wait290,shot:back_to_course",
-                            "TT request freerun freerun", "TT menu save blocked")
+                            "TT request freerun freerun")
         self.assertEqual(log.count("TT menu save blocked"), 2)
         self.assertEqual(log.count("TT command COMMAND_EXIT"), 3)
         self.assertIn("TT focus ttmode TTmodeProject::CourseEntryRoot", log.rsplit("TT command COMMAND_EXIT", 1)[1])
@@ -1133,7 +1136,7 @@ class GameTest(GameHarness, unittest.TestCase):
         # 33D870 uses Start alone. Cross must leave playback running.
         log = self.run_game("attract", "wait96,shot:title,triangle,wait550,shot:show,cross,wait120,"
                             "shot:still_playing,start,wait7,shot:fading,wait12,shot:dimmed,wait10,"
-                            "shot:exited,wait222", "TT attract replay",
+                            "shot:exited,wait222",
                             "TT theater attract " + order[0], "TT theater end=2", "TT attract return arcade")
         self.assertEqual(log.count("TT attract replay"), 1)
         before, closing = log.split("TT replay stop tick=")
@@ -1186,7 +1189,6 @@ class GameTest(GameHarness, unittest.TestCase):
         saved = folder / source.name
         folder.mkdir()
         saved.write_bytes(source.read_bytes())
-        self.assertEqual(saved.read_bytes(), source.read_bytes())
         log = self.run_game("imported_ride", "wait315,right,wait53,cross,wait39,right,wait43,shot:entry,"
                             "cross,wait330,shot:play,wait15000,shot:back",
                             "TT theater single " + saved.name, "TT playback tt_tsukuba ttsu0020 slots=4 hold=0 ghost=0",
@@ -1301,8 +1303,6 @@ class GameTest(GameHarness, unittest.TestCase):
                               "cross,wait253,left,left,left,wait55,shot:loaded,cross,wait555,shot:race,"
                               "start,wait93,down,wait18,cross,wait555,shot:retried",
                               "TT command COMMAND_LOAD_GHOST",
-                              "TT ghost approach first=0 held=479", "TT ghost ready before release tick=0",
-                              "TT ride tt_testcourse_500m ttya0013 slots=1 hold=479 ghost=1",
                               "TT display slot=0 view=1 metric=1 line=0", trace_input=True)
         self.assertEqual(ghost.count("TT ghost ready before release tick=0"), 1)
         self.assertEqual(ghost.count("TT ghost approach first=0 held=479 ready=1"), 2)
@@ -1457,8 +1457,7 @@ class GameTest(GameHarness, unittest.TestCase):
         # has no focused button. Both Activate and Start skip it.
         log = self.run_game("return", "wait96,shot:title,triangle,wait209,shot:opening,cross,"
                             "wait156,shot:again,wait1230,shot:idle,start,wait153,shot:loaded",
-                            "TT attract demo_movie opening", "Menu movie mpeg/tt/opening_us.pss",
-                            "TT attract return arcade")
+                            "Menu movie mpeg/tt/opening_us.pss")
         self.assertIn("TT attract unsupported recording replayTT/Rdemo000/Rdemo000", log)
         self.assertIn("TT attract unsupported recording replayTT/Rdemo001/Rdemo001", log)
         self.assertEqual(log.count("TT attract demo_movie opening"), 2)
@@ -1558,7 +1557,7 @@ class GameTest(GameHarness, unittest.TestCase):
                             "TT controls slot=0 separate=0 auto_tuck=1 rumble=1 manual=0",
                             "TT preview view=0 target=0 dive=0", "TT preview view=0 target=3 dive=0",
                             "TT preview view=-1 target=3 dive=1", "TT preview view=-1 target=3 dive=0",
-                            "TT preview stop tick=", trace_input=True)
+                            trace_input=True)
         pause = re.findall(r"TT preview paused=(\d) tick=(\d+)", log)
         self.assertEqual(len(pause), 2)
         self.assertEqual(pause, [("1", pause[0][1]), ("0", pause[0][1])])
@@ -1644,7 +1643,6 @@ class GameTest(GameHarness, unittest.TestCase):
         # rounds even the application process goes away. Only the rider
         # file carries the entrants, their paints and the points forward.
         enter, resume = self.championship_entry()
-        paints = None
         for n, (track, tick, elapsed, best) in enumerate((
             ("newyork", 26116, 431069, 142901),
             ("apricot", 21028, 346313, 114715),
@@ -1674,9 +1672,6 @@ class GameTest(GameHarness, unittest.TestCase):
                         if line.startswith("paint")]
                 self.assertEqual(grid, [f"paint{i} = {i}" for i in range(4)])
                 self.assertNotIn("\nplates = ", card)
-                if paints is not None:
-                    self.assertEqual(grid, paints)
-                paints = grid
         self.assertNotIn("[series]", card)
         self.assertIn("tt_tmax_0300 = 4 0 0 0 1", card)
 
