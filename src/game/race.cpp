@@ -1,4 +1,5 @@
 #include "game/activity.h"
+#include "game/tt_achievements.h"
 #include "game/suspend.h"
 #include "game/replay_benchmark.h"
 #include "game/online_race.h"
@@ -555,7 +556,23 @@ class Race final:public TrackScreen {
         host.overlays.observe(std::move(r));
     }
 
+    bool achievement_grid=false;
+    void achievement_step() {
+        auto* m=host.achievements.memory();
+        if(!m || !offer.game || list.empty() || offer.demo || offer.replay || offer.online ||
+           offer.school_preview || playback || editor || preview_shots || offer.behavior)return;
+        if(!achievement_grid) {
+            tt_grid(*m,db->events,*offer.game,offer,list[0]->label,race->rules.laps,&equipment[0]);
+            for(size_t i=0;i<list.size();++i)tt_entry(*m,i,list[i]->id,paint[i]);
+            host.achievements.frame();
+            achievement_grid=true;
+        }
+        tt_race(*m,*race,controls[0].id());
+        host.achievements.frame();
+    }
+
     void restart() {
+        achievement_grid=false;
         host.overlays.begin_race(host.data_dir());
         overlay_tires.clear();
         quiet();
@@ -989,6 +1006,10 @@ class Race final:public TrackScreen {
         try {
             prize=offer.record(*result);
             submitted=true;
+            if(achievement_grid && offer.game && host.achievements.active()) {
+                tt_result(*host.achievements.memory(),db->events,*offer.game,prize);
+                host.achievements.frame();
+            }
             save_error.clear();
         }catch(const std::exception& ex){save_error=ex.what();}
     }
@@ -1414,6 +1435,7 @@ class Race final:public TrackScreen {
         const bool warned=race->timer.warning();
         if(recording)recording->record(*race,{pads,std::exchange(rejoined,gt3r::u8(0))});
         else race->tick(std::span(pads).first(players()));
+        if(app.achievements.active())achievement_step();
         sample_overlay();
         board_sounds();
         const auto& e=race->entries.front();

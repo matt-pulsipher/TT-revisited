@@ -113,6 +113,34 @@ For a bug report, open **Settings → Disc & saves → About** or run
 `build/ttr --version`. Both show the TT, GT4 and GT3 revisions compiled
 into the game. TT can use a newer GT3 revision than the one recorded by GT4.
 
+### RetroAchievements
+
+Select **RetroAchievements** on the home menu and sign in. You can also
+open **Settings → Disc & saves → RetroAchievements → Casual Mode**.
+Open the same page to see each achievement's description and progress.
+Use the first row to switch between **All**, **Locked** and **Unlocked**.
+Hardcore and leaderboard submissions are disabled.
+
+Use a US or European Tourist Trophy disc. The Japanese release is not supported.
+RetroAchievements checks your [disc hash](https://retroachievements.org/game/24612/hashes)
+and supplies the current set and your previous unlocks. Wait for the unlocked
+count before starting a challenge. Live play counts once the set has loaded.
+Replays and demonstrations do not earn achievements. Loading a save does
+not replay past wins.
+
+Signing in shares game activity and unlocks with RetroAchievements.
+**Remember me** saves your username and a login token on this device.
+Your password is never saved. Use **Sign out** before sharing a desktop
+profile or portable installation. If the connection drops, keep the game
+open until pending unlocks sync. RetroAchievements may show an
+[Unknown Emulator warning](https://docs.retroachievements.org/general/recomps-and-decomps#registering-your-user-agent)
+until it recognizes this app's name.
+
+Report problems specific to TT Revisited on the
+[project issue tracker](https://github.com/matt-pulsipher/TT-revisited/issues).
+Include your disc region, game version and the name of the achievement.
+Keep login files and account details private.
+
 ### Race display mods
 
 Install a ZIP in **Settings → Mods** and open the mod’s page. For *TV Timing* or radar,

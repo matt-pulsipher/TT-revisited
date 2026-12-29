@@ -1,5 +1,6 @@
 #include "game/project.h"
 #include "game/activity.h"
+#include "game/tt_achievements.h"
 #include "game/display.h"
 #include "game/ride_controls.h"
 #include "gt4r/app/options_tiles.h"
@@ -237,6 +238,10 @@ bool ProjectScreen::finish_project() {
 void ProjectScreen::tick() {
     runtime.set_pad(pictures->loading.active() || pictures->table_hidden()?menu::Runtime::Pad{}:menu_runtime_pad(host.menu_pad()));
     runtime.update();
+    if(auto* m=host.achievements.memory()) {
+        tt_menu(*m,db->events,runtime.game(),runtime.project()?runtime.project()->name():"");
+        host.achievements.frame();
+    }
     if(runtime.language()!=db->events.language)library(host,runtime.language());
     pictures->tidy();
     for(auto& line:runtime.log())

@@ -9,7 +9,8 @@ Install Git, CMake 3.21 or newer and a C++20 compiler. Use the TT project root
 for all commands. TT stages its engine changes in `build/tt-ui` and leaves
 the tracked engine files alone.
 
-Linux builds also need the system libcurl development files (`libcurl4-openssl-dev` on Ubuntu).
+Linux builds also need the libcurl development package (`libcurl4-openssl-dev`
+on Ubuntu) for the mod browser and RetroAchievements.
 
 ## Updating the shared engines
 

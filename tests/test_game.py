@@ -2167,6 +2167,31 @@ end
         self.assertEqual(re.findall(r"TT catalog (\w+) bikes=(\d+) tracks=(\d+)", log),
                          [("US", "132", "43"), ("US", "132", "42")])
 
+    def test_mod_settings_and_achievements(self):
+        self.check_mod_and_achievement_menus(launcher=False)
+
+    def test_launcher_mod_settings_and_achievements(self):
+        self.check_mod_and_achievement_menus(launcher=True)
+
+    def check_mod_and_achievement_menus(self, launcher):
+        mod = self.data / "mods" / "club"
+        mod.mkdir(parents=True)
+        manifest = mod / "mod.ini"
+        manifest.write_text("[mod]\nname = Club\n[settings.preview]\ntype = toggle\nlabel = Preview\ndefault = on\n")
+        # Save a mod setting, return to Mods, then open Casual Mode from the
+        # same home screen. Neither screen should move the other's focus.
+        self.run_game("host_return", "wait40,right,wait9,down,wait9,down,wait9,shot:host_mods_row,cross,wait40," +
+                      "down,wait9," * 8 + "cross,wait20,cross,wait60,shot:host_editor,down,wait9,down,wait9,"
+                      "left,wait9,start,wait90,triangle,wait12,triangle,wait12,shot:host_after_mods,"
+                      "down,wait9,down,wait9,shot:host_ra_row,cross,wait40,shot:host_login,triangle,wait20", screen="hub", launcher=launcher)
+        config = configparser.ConfigParser()
+        config.read(manifest)
+        self.assertFalse(config.getboolean("settings.preview", "value"))
+        self.run_game("host_direct", "wait40", screen="achievements", launcher=launcher)
+        for first, second in (("mods_row", "after_mods"), ("ra_row", "return"), ("login", "direct")):
+            self.assertEqual((self.data / f"host_{first}.png").read_bytes(),
+                             (self.data / f"host_{second}.png").read_bytes(), first)
+
     # The end of the Revisited pause list is always Suspend, Exit.
     # Only the rows above them depend on course and controller features.
     SUSPEND = "start,wait46,select,wait15," + "down," * 13 + "up,wait18,cross,wait25,"

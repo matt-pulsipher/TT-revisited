@@ -81,14 +81,17 @@ without opening the network catalog.
 ```sh
 TTR_GAME_UI=1 python3 engine/gt3r/tools/with_jobs.py python3 -B tests/test_game.py -v \
     GameTest.test_launcher_catalog GameTest.test_mod_settings_and_script_approval \
-    GameTest.test_launcher_mod_settings_and_script_approval
+    GameTest.test_launcher_mod_settings_and_script_approval \
+    GameTest.test_mod_settings_and_achievements GameTest.test_launcher_mod_settings_and_achievements
 ```
 
 The first test disables a course and checks the bike and track counts.
-The other two edit a temporary copy of Shift Gauge, launch a race before
+The script approval tests edit a temporary copy of Shift Gauge, launch a race before
 and after approval, and change the script to check that it needs approval
 again. One uses `TTR_DATA_DIR`. The other clears it and sets
 `RECOMPLAUNCHER=1` and `RECOMPLAUNCHER_DATA` to simulate launcher startup.
+The achievement tests save a mod setting, return to the same menu row,
+open Casual Mode and compare it with a direct launch on both paths.
 
 For the [browser](GAME.md#gamebanana-mods), check that the packaged
 `recomplauncher.json` and staged `build/tt-ui/gt4r/app/app_identity.h`
@@ -142,6 +145,8 @@ movies, device input and audio.
 python3 tests/test_survey.py -v
 python3 tests/test_unpack.py -v
 python3 tests/test_fit.py -v
+# Check disc recognition and a School run without an account or network.
+./build/tt_ride_test "$TTR_DISC" achievements
 python3 tests/test_physics.py -v
 python3 tests/test_setup.py -v
 python3 tests/test_career.py -v
