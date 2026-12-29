@@ -48,6 +48,7 @@ The Mac package may arrive separately.
 
 ## What Revisited adds
 
+- **[GameBanana mods](docs/GAME.md#gamebanana-mods)** — Browse, install and update mods from Settings.
 - **[Bike database](docs/GAME.md#revisited-menu)** — Browse by maker, inspect a bike, choose a paint
   finish and take that combination straight into a race.
 - **[Controls](docs/GAME.md#controls)** — Choose a riding mode and set up steering, braking,

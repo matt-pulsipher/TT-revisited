@@ -90,6 +90,10 @@ def mac_app(build, version):
     return app, binary
 
 
+def stage_launcher(folder):
+    shutil.copy2(ROOT / "packaging/recomplauncher.json", folder)
+
+
 def desktop_bundle(build, version, commits, staging, xr):
     system = platform.system()
     if system == "Darwin":
@@ -139,7 +143,7 @@ def desktop_bundle(build, version, commits, staging, xr):
             shutil.copy2(loader, folder / "lib/libopenxr_loader.so.1")
     if xr:
         shutil.copy2(TREES["GT3"] / "third_party/openxr/LICENSE", folder / "LICENSE-OpenXR.txt")
-    shutil.copy2(ROOT / "packaging/recomplauncher.json", folder)
+    stage_launcher(folder)
     # Keep the README icon available when reading the extracted guide offline.
     (folder / "packaging").mkdir()
     shutil.copy2(ROOT / "packaging/icon.png", folder / "packaging")

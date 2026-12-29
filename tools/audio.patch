@@ -51,7 +51,7 @@
      Report report_;
 --- a/car_sound.cpp
 +++ b/car_sound.cpp
-@@ -6,6 +6,7 @@
+@@ -9,6 +9,7 @@
  #include "vfs/vfs.h"
 
  #include <algorithm>
@@ -59,7 +59,7 @@
  #include <cmath>
  #include <cstdio>
 
-@@ -139,8 +140,8 @@ constexpr float kSoundStep = 5.5241666f;
+@@ -170,8 +171,8 @@
  // Where the engine, the cabin and the exhaust sit from the driver's head, metres ahead.
  constexpr float kAhead = 1.25f, kHere = 0.01f;
  // A held note's level rises at once and falls by this much a step; a rise of less is topped up.
@@ -70,7 +70,7 @@
  constexpr float kBackfire = 3.0f, kLandingGain = 2.5f;
 
  float lerp_clamped(float v, float lo, float hi, float at_lo, float at_hi) {
-@@ -310,7 +311,7 @@ bool CarSound::load(int sound_id, int variant) {
+@@ -335,7 +336,7 @@
  }
 
  const char* CarSound::wheel_note_name(int note) {
@@ -79,7 +79,7 @@
                                                      "pebble",   "sand",    "rumble",    "rumble2",      "rumble3"};
      return note >= 0 && note < kWheelNotes ? kNames[note] : "";
  }
-@@ -320,7 +321,7 @@ CarSound::Effect CarSound::effect(const char* name) {
+@@ -346,15 +347,16 @@
      const sound::EffectEntry* entry = library_->effects().find(name);
      if (!entry || entry->sequence) return e;
      e.bank = library_->effect_bank(entry->bank);
@@ -88,9 +88,8 @@
      return e;
  }
 
-@@ -328,11 +329,13 @@ void CarSound::resolve() {
-     resolved_ = true;
-     if (!effects_ || !library_) return;
+ void CarSound::load_effects() {
+     if (!effects_) return;
      turbine_fx_ = effect("turbine"), whine_fx_ = effect("turbine2");
 -    cabin_fx_ = effect("in_car"), nitrous_fx_ = effect("nos");
 -    if (!cabin_fx_) cabin_fx_ = effect("in_car_l"); // (the online public test's two: in_car_l is in_car, in_car_r has volume 0)
@@ -99,12 +98,16 @@
 +    scrape_hit_fx_ = effect("clash3");
      blow_off_fx_ = effect("b_off"), landing_fx_ = effect("on_bound");
      backfire_fx_[0] = effect("backfire"), backfire_fx_[1] = effect("backfire2");
+     // Only convert recordings for this grid. A sound shared across a pack is
+@@ -385,6 +387,7 @@
+     if (first && !second) backfire_fx_[1] = backfire_fx_[0];
+     if (second && !first) backfire_fx_[0] = backfire_fx_[1];
      heartbeat_fx_ = effect("heartbeat");
 +    shift_fx_ = effect("shift_change");
      clash_fx_[0] = effect("clash"), clash_fx_[1] = effect("clash2"), clash_fx_[2] = effect("clash4");
      for (int n = 0; n < kWheelNotes; ++n) wheel_fx_[size_t(n)] = effect(wheel_note_name(n));
  }
-@@ -346,18 +349,11 @@ float CarSound::ease(Loop& loop, float level) {
+@@ -398,18 +401,11 @@
  void CarSound::send(Loop& loop, const Effect& e, float level, const Placement& at, float pitch) {
      if (!effects_ || !e) return;
      const float l = at.left * level, r = at.right * level;
@@ -124,7 +127,7 @@
  }
 
  void CarSound::play_once(const Effect& e, float strength, float gain, const Placement& at) {
-@@ -368,7 +364,7 @@ void CarSound::play_once(const Effect& e, float strength, float gain, const Plac
+@@ -420,7 +416,7 @@
      p.left = at.left * level, p.right = at.right * level;
      p.priority = level_priority(level);
      if (sound_log()) LOG_INFO("Sound: a car's single note of program %d at %.4f", e.program, double(level));
@@ -133,7 +136,7 @@
  }
 
  void CarSound::update(const CarSoundState& car, const SoundListener& listener, bool target) {
-@@ -409,7 +405,9 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+@@ -460,7 +456,9 @@
      Placement at_engine = place_sound(t.mic(mode, 0), px[0], pz[0], t.prologue);
      Placement at_body = place_sound(t.mic(mode, 2), px[1], pz[1], t.prologue);
      Placement at_exhaust = place_sound(t.mic(mode, 1), px[2], pz[2], t.prologue);
@@ -144,7 +147,7 @@
      const auto held = [&](const Placement& p) {
          return t.prologue ? std::clamp(p.gain, -1.0f, 1.0f) * master : std::clamp(p.gain * master, -1.0f, 1.0f);
      };
-@@ -451,9 +449,9 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+@@ -502,9 +500,9 @@
      // The three layer players.
      const float speed = car.live ? car.speed : 0.0f;
      const float wind = car.live ? std::min(k.wind_gain * car.drag * speed * speed * (1.0f - k.wind_share * car.slipstream), k.wind_max) : 0.0f;
@@ -157,7 +160,7 @@
      report_.wind_gain = g_engine * gain(SoundChannel::Wind) * wind;
      report_.wind_rpm = wind_rpm;
      feed(engine_, car.rpm, report_.engine_gain, at_engine, doppler);
-@@ -488,13 +486,16 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+@@ -539,13 +537,16 @@
 
      // The cabin's rush and nitrous, at the body.
      {
@@ -175,7 +178,7 @@
      }
 
      // The wheels: each sounds from its own place, at the master level once more.
-@@ -503,7 +504,7 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+@@ -554,7 +555,7 @@
          const race::Vec3 from = sub(wheel.position, listener.position);
          Placement at = place_sound(t.mic(mode, 2), dot(from, listener.right), dot(from, listener.forward), t.prologue);
          behind(wheel_cue_[w], at);
@@ -184,7 +187,7 @@
          float level[kWheelNotes] = {}, pitch[kWheelNotes];
          std::fill(pitch, pitch + kWheelNotes, doppler);
          if (car.live) {
-@@ -533,6 +534,7 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+@@ -584,6 +585,7 @@
              if (s == 11) slip(Rumble3, SoundChannel::Rumble);
          }
          for (int n = 0; n < kWheelNotes; ++n) {
@@ -192,7 +195,7 @@
              Loop& loop = wheels_[w][size_t(n)];
              float v = g * level[n];
              if (n > Rain && !t.prologue) v = ease(loop, v); // (the squeal, the roar and the rain follow at once)
-@@ -543,6 +545,8 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+@@ -594,6 +596,8 @@
 
      // Single notes.
      if (!car.live) return;
@@ -201,7 +204,7 @@
      play_once(blow_off_fx_, gain(SoundChannel::BlowOff) * car.blow_off, g_engine, at_engine);
      if (target && car.contact > 0)
          play_once(clash_fx_[size_t(std::clamp(car.contact_kind, 0, 2))], gain(SoundChannel::Clash) * car.contact * k.clash_scale, g_body, at_body);
-@@ -577,6 +581,14 @@ void CarSound::update(const CarSoundState& car, const SoundListener& listener, b
+@@ -628,6 +632,14 @@
          random_ = random_ * 1103515245u + 12345u;
          play_once(backfire_fx_[(random_ >> 16) & 1], kBackfire, g_exhaust, at_exhaust);
      }
@@ -216,7 +219,7 @@
  }
 
  void CarSound::feed(LayerPlayer& player, float rpm, float level, const Placement& at, float doppler) {
-@@ -596,10 +608,11 @@ void CarSound::feed(LayerPlayer& player, float rpm, float level, const Placement
+@@ -647,10 +659,11 @@
  void CarSound::stop_loops() {
      if (!effects_) return;
      const auto off = [&](Loop& l) {

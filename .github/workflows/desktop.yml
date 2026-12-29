@@ -46,7 +46,7 @@ jobs:
           sudo apt-get install -y pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
             libwayland-dev libdecor-0-dev libxkbcommon-dev libegl1-mesa-dev libdrm-dev libgbm-dev \
-            libudev-dev libdbus-1-dev zlib1g-dev
+            libudev-dev libdbus-1-dev zlib1g-dev libcurl4-openssl-dev
       - uses: actions/cache@v4
         if: runner.os == 'Windows'
         id: angle
@@ -78,6 +78,10 @@ jobs:
           args=()
           if [[ "${{ matrix.target }}" == linux-x86_64 ]]; then args+=(--source); fi
           python tools/package.py "${args[@]}"
+          python -m venv build/profile-check
+          if [ "$RUNNER_OS" = Windows ]; then checker=build/profile-check/Scripts/python.exe; else checker=build/profile-check/bin/python; fi
+          "$checker" -m pip install jsonschema==4.25.1
+          "$checker" engine/gt3r/tools/check_launcher.py TT --package dist
       - uses: actions/attest-build-provenance@v2
         if: github.event_name == 'push'
         with:

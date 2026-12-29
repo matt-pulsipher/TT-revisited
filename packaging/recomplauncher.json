@@ -458,6 +458,7 @@
     "{data}/config.ini",
     "{data}/gt4r-options.txt"
   ],
+  "mods": {"loader":"folder","stores":{"gamebanana":26838}},
   "folders": {
     "saves": [
       {
