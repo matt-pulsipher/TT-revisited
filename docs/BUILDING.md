@@ -9,6 +9,34 @@ Install Git, CMake 3.21 or newer and a C++20 compiler. Use the TT project root
 for all commands. TT stages its engine changes in `build/tt-ui` and leaves
 the tracked engine files alone.
 
+## Updating the shared engines
+
+TT now uses the main GT4 Revisited engine line. Keep the direct GT3 pin
+in sync with the one in GT4. Compare the recorded commits from the TT root
+after running `./tools/configure.sh`.
+
+```sh
+git submodule status engine/gt4r engine/gt3r
+git -C engine/gt4r rev-parse HEAD:engine/gt3r
+git rev-parse HEAD:engine/gt3r
+```
+
+The last two commands should print the same commit. A local engine commit
+must be present in the corresponding submodule clone before configuration.
+For a source bundle, check `REVISIONS.txt` instead.
+
+[Game.cmake](../tools/Game.cmake) stages the patches and extracts shared
+menu and rendering helpers. If a patch fails, compare the old and new
+engine files and update the affected hunks. Keep the application checks
+enabled. In particular, TT uses motorcycle garage records, rider saves,
+bounded `.ttrp` replay reads and cyclic course placement during recovery.
+GT4 supplies the playlist lookup, course reset and sound bank editor.
+
+Check a fresh and an incremental build with `build/ttr --version`. Run the
+[desktop tests](TESTING.md), including `GameTest.test_launcher_catalog`,
+`GameTest.test_replay_playlist` and the [loopback tests](ONLINE.md#testing).
+Check packaging from a clean checkout after committing both pins.
+
 ## Cached desktop builds
 
 For a fresh desktop worktree with Ninja and ccache on your PATH, opt into

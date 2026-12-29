@@ -198,7 +198,7 @@ set_property(TARGET gt3r_engine PROPERTY SOURCES "${tt_vfs}")
 list(TRANSFORM tt_patched PREPEND "${tt_overlay}/gt4r/app/")
 set(tt_shared app_thermal.cpp photo_exposure.cpp race_hybrid_monitor.cpp page.cpp game_options.cpp screen_browser.cpp
     screen_file_browser.cpp screen_model_viewer.cpp screen_touch_editor.cpp course_picker.cpp
-    performance_hint.cpp expanded_film.cpp mod_car_pictures.cpp menu_models.cpp)
+    performance_hint.cpp expanded_film.cpp mod_car_pictures.cpp menu_models.cpp sound_editor.cpp)
 list(TRANSFORM tt_shared PREPEND "${tt_app}/")
 if(GT3R_XR)
     tt_stage_component("${tt_app}" "${tt_overlay}/gt4r/app" headset app_xr.cpp settings_vr.cpp)
