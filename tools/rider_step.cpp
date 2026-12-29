@@ -2,7 +2,7 @@
 // rider once from a running race. From then on read bike records and
 // driver inputs only. Carry the riding record, spring histories, seed
 // and fitted skeleton continuously through separation and recovery.
-#include "assets.h"
+#include "tt/assets.h"
 #include "tt_rider.h"
 #include "tt/rider_state.h"
 #include "tt/rider_clip.h"

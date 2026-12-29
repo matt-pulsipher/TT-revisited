@@ -12,7 +12,6 @@
 namespace ttcheck {
 using namespace gt4r;
 using gt3r::diff::Arg;
-using gt3r::wr32;
 
 // The volume shown by Options goes through both the timer and the
 // final gain getter. Keep the original SDVL and option lookups here.

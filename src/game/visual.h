@@ -38,6 +38,7 @@ struct BikeShadow {
 };
 void silhouette(gt3r::scene::Model&,gt3r::u32 color);
 gt3r::u32 shadow_color(const CourseScene*);
+render::Vec3 shadow_shear(const CourseScene&);
 Projection cast_shadow(const CourseScene&,const gt4r::race::CarLight&,render::Vec3 at);
 
 class Human {
@@ -59,8 +60,9 @@ class Human {
     bool on_stage=false;
     render::Mat4 bone(int node) const;
     render::Vec3 origin{};
-    bool dirty=true;
-    void pose();
+    // A cockpit view casts its rider's shadow without drawing the suit.
+    struct {bool suit=true,shadow=true;} dirty;
+    void pose(bool shadow);
 public:
     Human(render::GpuContext&,gt3r::Vfs&,const Outfit&,int lod,bool menu=false,gt3r::u32 color=0);
     void update(const std::map<std::string,render::Mat4>& nodes);
@@ -117,6 +119,7 @@ struct BikeVisual {
     Snapshot capture() const;
     void restore(const Snapshot&,const tt::race::Session&,size_t slot);
     void show_riders(const tt::race::Session&,size_t slot);
+    void update_machine(const motion::Machine&,bool reset);
     void update(const tt::race::Session&,size_t slot,bool reset);
     void studio(Items&,const riding::EditorMotion&,const Form&,const RiderFrame&,posture::F steer,const Projection&);
     struct Shading {

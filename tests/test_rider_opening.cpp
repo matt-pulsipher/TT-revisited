@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <numbers>
 #include <stdexcept>
 
 namespace {
@@ -49,10 +50,10 @@ Model model(const OpeningInput& in) {
                      scale(k, dotd(k, u) * (1 - std::cos(angle))));
     m.knee = add(scale(r, a), m.hip);
     const double reach = std::hypot(m.hip.x - m.knee.x, m.hip.z - m.knee.z);
-    const auto bounded = [](double t) { return t > 1 ? 0.0 : t < -1 ? M_PI : std::acos(t); };
+    const auto bounded = [](double t) { return t > 1 ? 0.0 : t < -1 ? std::numbers::pi : std::acos(t); };
     const double peg = bounded((in.peg.x.value() + 0.05 - m.hip.x) / reach);
     const double knee = bounded((m.knee.x - m.hip.x) / reach);
-    m.opening = std::min(std::max(peg - knee, 0.0), M_PI / 2) / (M_PI / 2);
+    m.opening = std::min(std::max(peg - knee, 0.0), std::numbers::pi / 2) / (std::numbers::pi / 2);
     return m;
 }
 
@@ -78,7 +79,7 @@ void helpers() {
     using tt::fall::leg_triangle;
     const auto t = leg_triangle(f(3), f(4), f(5));
     check(t.formed && !t.undefined, "3E7410: 3-4-5 forms");
-    check(near(t.angle[0], M_PI / 2, 2e-7), "out[0] lies between a and b");
+    check(near(t.angle[0], std::numbers::pi / 2, 2e-7), "out[0] lies between a and b");
     check(near(t.angle[1], std::asin(0.6), 2e-7), "out[1] lies between b and c");
     check(near(t.angle[2], std::asin(0.8), 4e-7), "out[2] = (pi - out[0]) - out[1]");
     check(!leg_triangle(f(1), f(1), f(2.5f)).formed, "a + b < c fails");

@@ -12,7 +12,6 @@
 namespace ttcheck {
 using namespace gt4r;
 using gt3r::diff::Arg;
-using gt3r::wr32;
 
 // Restore an identical VU0 random register for each case. Substitute
 // only the pool's free-slot operation and keep the actual TT burst
@@ -323,7 +322,6 @@ int leaf_particles(Boundary& check,gt3r::Volume& volume) {
         q.yaw=F(float(int(flagged%103)-51)*.06f);
         q.hub_vx=F(4.f+(flagged%16));
         q.rim_speed=q.hub_vx+F(float(int(flagged%31)-15));
-        q.ground_flags=hit.flags;
         const Vec3 v{F(7.f),F(-.5f),F(float(int(flagged%37)-18))};
         unsigned off=0;
         for(auto value:{F{},F{},q.x,q.h,q.z,q.yaw,q.attr_a,q.normal.x,q.normal.y,q.normal.z,

@@ -37,7 +37,10 @@ class GateTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             gate.package_jobs("repo", jobs)
         jobs.append(unassigned(gate.MAC_PACKAGE))
-        self.assertFalse(gate.package_jobs("repo", jobs))
+        # Keep the simulated runner shortage out of the CI annotations.
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertFalse(gate.package_jobs("repo", jobs))
+        self.assertIn(f"::warning::{gate.MAC_PACKAGE} deferred", output.getvalue())
         jobs[-1]["conclusion"] = "success"
         self.assertTrue(gate.package_jobs("repo", jobs))
         for state in (None, "failure", "cancelled", "skipped", "success"):

@@ -351,12 +351,7 @@ int motion_cases(const char* path) {
         e.wf(f+0x73c,i&2?.51f:-.08f);
         e.wf(f+0x778,i&4?-.4f:.33f);
         call(0x302aa0,i&8);
-        for (u32 j=0;j<3;++j) e.wf(f+0x564+4*j,speeds[(i/3+2*j)%speeds.size()]);
-        if (i&128) {
-            e.wf(f+0x564,0);
-            e.wf(f+0x568,0);
-            e.wf(f+0x56c,0);
-        }
+        for (u32 j=0;j<3;++j) e.wf(f+0x564+4*j,i&128?0:speeds[(i/3+2*j)%speeds.size()]);
         e.w8(f+0x486,i&1);
         e.w8(f+0x4d2,i&2);
         e.w32(f+0x5f4,i&4?0x5f5e0fff:2);
@@ -477,19 +472,22 @@ int motion_cases(const char* path) {
         call(0x2f7428,i>>11);
         call(0x2f7870,i>>11);
     }
+    const auto scooter_gearbox=[&] {
+        e.w8(p+0x252,7);
+        e.w8(p+0x242,2);
+        e.wf(p+0x288,.32f);
+        e.wf(p+0x2c4,.12f);
+        e.wf(p+0x2c8,8.8f);
+        e.wf(p+0x2cc,.0103547f);
+    };
     for (int i=0;i<8192;++i) {
         reset();
         const bool scooter=i&4;
         if (scooter) {
-            e.w8(p+0x252,7);
-            e.w8(p+0x242,2);
-            e.wf(p+0x288,.32f);
+            scooter_gearbox();
             e.wf(p+0x29c,2);
             e.wf(p+0x2a0,1);
             e.wf(p+0x2a4,.2f);
-            e.wf(p+0x2c4,.12f);
-            e.wf(p+0x2c8,8.8f);
-            e.wf(p+0x2cc,.0103547f);
         }
         const u32 gear=i&8?0:scooter?1:1+(i/17)%6;
         e.w8(f+0x540,gear);
@@ -564,12 +562,7 @@ int motion_cases(const char* path) {
         reset();
         const bool scooter=i&16;
         if (scooter) {
-            e.w8(p+0x252,7);
-            e.w8(p+0x242,2);
-            e.wf(p+0x288,.32f);
-            e.wf(p+0x2c4,.12f);
-            e.wf(p+0x2c8,8.8f);
-            e.wf(p+0x2cc,.0103547f);
+            scooter_gearbox();
             e.wf(f+0x538,.41f);
         }
         e.w8(f+0x540,i&32?1:0);

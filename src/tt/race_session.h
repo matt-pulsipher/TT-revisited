@@ -1,5 +1,6 @@
 #pragma once
 #include "tt/bike_session.h"
+#include "game/data/event_rules.h"
 #include "tt/events.h"
 #include "gt4r/race/gadgets.h"
 #include "tt/course_objects.h"
@@ -19,7 +20,7 @@ using gt4r::course::Runway;
 using gt4r::course::Vec3;
 
 // The traffic, contact, ranking and timing tables all have six seats.
-// Disc events, recordings and split battle keep TT's four-entry limit.
+// Disc events and their recordings keep TT's four-entry limit.
 constexpr int kMaxField = gt4r::sim::collide::kMaxBodies;
 static_assert(kMaxField == motion::Pairs::kCars && kMaxField == 6);
 
@@ -28,6 +29,7 @@ static_assert(kMaxField == motion::Pairs::kCars && kMaxField == 6);
 constexpr int start_hold_ticks(int countdown) {return countdown>0?countdown-1:0;}
 
 struct Rules {
+    gt3r::rules::Options behavior;
     int laps=2, players=1;
     int section=-1;
     int handicap=0; // distance for split battles, independent of tire grip
@@ -87,7 +89,7 @@ struct Rules {
     bool rejoin_exclusion() const {return !(trial && !practice) && (!disqualify || challenge);}
     bool exercise() const {return stop_box || slalom || circle;}
     static Rules from_event(const tour::Event& event,unsigned pattern=0);
-    gt4r::sim::Spec race_spec(gt4r::sim::Spec bike) const;
+    gt4r::sim::Spec race_spec(gt4r::sim::Spec bike,size_t rider=0) const;
     bool training(const std::string& course);
 private:
     void set_wear(ByteSpan row);
@@ -105,8 +107,9 @@ struct SignalBoard {
 };
 
 struct Entry {
+    gt3r::rules::Steward steward;
     int laps=0, place=0, falls=0, resets=0;
-    u32 best=0, last=0, stamp=0, time=0, split=0, split_at=0, previous_best=0;
+    u32 best=0, last=0, stamp=0, time=0, split=0, split_at=0;
     unsigned sector=0;
     std::array<timing::SectorTime,16> sectors;
     timing::LapTimes current_lap,best_lap;
@@ -121,7 +124,7 @@ struct Entry {
     timing::ChallengeBoard board;
     bool on_clock=false, cone_hit=false;
     std::string fault;
-    float station=0,furthest=0,progress=0,previous=0;
+    float station=0,progress=0,previous=0;
     bool manual_reset=false; // Revisited's host action excludes the lap from records
     bool finished=false, failed=false, leading=false;
     bool crashed=false, relocated=false, scored=false, improved=false;
@@ -144,7 +147,7 @@ class Session {
     std::vector<RiderSetup> mounts;
     std::vector<RiderState> riders;
     fall::RecoveryClip recovery;
-    void move_riders();
+    void move_riders(motion::StepRecord* record);
     AiData data;
     std::vector<Runway::Place> start_grid;
     std::vector<float> practice_distances;
@@ -212,7 +215,7 @@ public:
     // Physics continues behind the stationary start. Keep these steps
     // outside the clock, sector order, ghost and replay lap indices.
     u32 held_ticks=0;
-    void hold(std::span<const PadFrame> frames,int remaining);
+    void hold(std::span<const PadFrame> frames,int remaining,motion::StepRecord* record=nullptr);
     // In-memory playback checkpoints. Slots include driver memory and the
     // collision solver's warm state. The course and its immutable line
     // tables stay in the owning session and never enter a replay file.
@@ -250,13 +253,12 @@ public:
     }
     Path path(float station,int line=6) const;
     void reset(size_t i);
-    void tick(std::span<const PadFrame> frames);
+    void tick(std::span<const PadFrame> frames,motion::StepRecord* record=nullptr);
     u32 elapsed() const {return clock.race/3;}
     // School 114378 and Challenge 114BFC use 2FC298 after runout.
     // canReplay depends on elapsed milliseconds, even on a failed ride.
     bool can_replay() const {return !rules.disqualify || elapsed()>2000;}
     u32 lap_time(size_t i) const;
-    float progress(size_t i) const;
     unsigned sign() const;
     bool right(unsigned index) const {return ((unsigned(rules.pattern)>>(index&31))&1)!=0;}
     u32 result_time() const;
