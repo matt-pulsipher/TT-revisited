@@ -1,6 +1,7 @@
 // TT's catalog and live motorcycle preview for the shared race picker.
 #include "gt4r/app/catalog_picker.h"
 #include "gt4r/audio/app_sound.h"
+#include "gt4r/formats/db/car_parts.h"
 #include "app/ui_font.h"
 #include "game/screens.h"
 #include "game/showroom.h"
@@ -107,14 +108,25 @@ public:
         gt3r::PickerStats s;
         s.category("Type", b.racing ? "Racing" : "Street");
         s.category("Gearbox", b.gearbox());
+        auto& database = *app_.db();
+        if (const auto parts = db::car_parts(database, b.label)) {
+            // TT's displacement column moves country to +10 (docs/specs/awards.md).
+            static constexpr const char* countries[] = {"", "", "Japan", "USA", "UK", "Germany", "", "Italy"};
+            const auto country = parts->car_row[0x10];
+            if (country < std::size(countries)) s.category("Country", countries[country]);
+            s.year = s16(rd16(parts->car_row, 0x0c));
+            const auto engine = db::part_row(database, parts->part(db::PartTable::Engine));
+            if (const auto* words = database.strings("UnistrDB"); words && engine.size() >= 8)
+                s.category("Engine", words->at(rd32(engine, 4)));
+        }
         s.cc = b.cc;
         s.power = b.engine.rpm.empty() ? 0 : b.display_power(unit_);
         s.unit = unit_.name;
         s.weight = b.weight;
-        if (s.cc) s.details.emplace_back("Engine", std::to_string(s.cc) + " cc");
-        s.details.emplace_back("Power", b.power_label(unit_));
+        s.details.emplace_back("Power", s.power ? b.power_label(unit_) : "Unlisted");
         if (s.weight) s.details.emplace_back("Weight", std::to_string(s.weight) + " kg");
-        if (!b.engine.rpm.empty()) s.details.emplace_back("Rev limit", std::to_string(b.engine.rev_limit) + " rpm");
+        if (s.cc) s.details.emplace_back("Capacity", std::to_string(s.cc) + " cc");
+        if (s.year > 0) s.details.emplace_back("Year", std::to_string(s.year));
         return s;
     }
     std::vector<std::pair<std::string, std::string>> specs(const gt3r::PickerCar& c) override {

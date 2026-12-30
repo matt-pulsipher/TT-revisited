@@ -158,8 +158,8 @@ See the [shared overlay guide](../engine/gt3r/docs/OVERLAYS.md).
 ### Offline events
 
 In the Event creator, highlight a bike to see its stock specifications.
-Open **Filter / Sort** (Square) to narrow the list to street or racing bikes
-and a gearbox type. Choose a sort order by name, power, weight or displacement,
+Open **Filter / Sort** (Square) to narrow the list by type (street or racing),
+gearbox, country or engine layout. Sort by name, power, weight, year or displacement,
 then **Show results**. The picker keeps those choices as you add opponents.
 Bikes without a published power figure appear last when sorting by power.
 

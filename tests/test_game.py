@@ -1933,7 +1933,7 @@ class GameTest(GameHarness, unittest.TestCase):
         # Select CVT and sort by displacement, largest first. The Skywave 650
         # must be passed to the ride by its original model and paint index.
         self.run_game("creator_bikes", "wait40,down,down,down,down,cross,wait20,square,"
-                      "down,cross,down,down,down,cross,down,cross," + "down," * 7 +
+                      "down,cross,down,down,down,cross,down,down,down,cross," + "down," * 9 +
                       "cross,down,cross,wait35,right,cross,wait20,start,wait180",
                       "TT ride tt_tsukuba ttsu0008 slots=4", "contact=0 paint=1", "bike_kg=238",
                       screen="eventcreator", trace_input=True)
