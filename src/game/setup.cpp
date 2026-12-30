@@ -42,6 +42,7 @@ namespace {
 class Setup final : public Screen {
     Library db;
     std::shared_ptr<CarCatalog> colors;
+    gt3r::PickerFilter bike_filter;
     Ride offer;
     std::shared_ptr<GameOptions> options;
     bool custom;
@@ -111,6 +112,7 @@ class Setup final : public Screen {
     }
     void choose(App& app, const std::string& model, int paint, int slot) {
         CarPickerOptions opts;
+        if (custom) opts.filter = &bike_filter;
         opts.now = {db->bikes[db->bike(model)].label,paint};
         if(!slot && event())opts.allowed=[this](const CarCatalog::Car& bike){return event()->accepts(bike.label);};
         opts.title = slot == 0 ? "Your bike" : slot < 0 ? "Player 2" : "Opponent " + std::to_string(slot);
