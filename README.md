@@ -6,6 +6,9 @@
 [Supported discs](#discs) · [Player guide](docs/GAME.md) · [Online battle](docs/ONLINE.md) ·
 [How it works](#how-it-works) · [Build from source](#building) · [Discord](https://discord.gg/BaxPA5DRA7)
 
+**Mods on GameBanana** · [TT Revisited](https://gamebanana.com/games/26838) ·
+[GT3 Revisited](https://gamebanana.com/games/26834) · [GT4 Revisited](https://gamebanana.com/games/26837)
+
 TT Revisited is an open-source, native reimplementation of *Tourist Trophy*.
 Pick a bike for a quick race, work through License School or race online with up to five other riders.
 
@@ -48,7 +51,12 @@ The Mac package may arrive separately.
 
 ## What Revisited adds
 
-- **[GameBanana mods](docs/GAME.md#gamebanana-mods)** — Browse, install and update mods from Settings.
+- **[Built-in GameBanana browser](docs/GAME.md#gamebanana-mods)** — Find, install and update mods in TT.
+- **[RetroAchievements](docs/GAME.md#retroachievements)** — Earn Casual Mode achievements on the US and European discs.
+- **[Offline events](docs/GAME.md#offline-events)** — Ride a custom sprint or a six-bike championship
+  with its own grid, opponents and points table.
+- **[Race display mods](docs/GAME.md#race-display-mods)** — Add lap timing, a radar or a shift gauge.
+  Offline camera mods can follow riders in replays or adjust your view as you ride.
 - **[Bike database](docs/GAME.md#revisited-menu)** — Browse by maker, inspect a bike, choose a paint
   finish and take that combination straight into a race.
 - **[Controls](docs/GAME.md#controls)** — Choose a riding mode and set up steering, braking,
@@ -56,13 +64,12 @@ The Mac package may arrive separately.
 - **[Online battle](docs/ONLINE.md)** — Race with two to six riders over LAN, by direct address
   or with a session code. Add CPU riders, tune bikes and [download a mod course](docs/ONLINE.md#racing-on-a-mod-course)
   from the host. [Discord invitations](docs/ONLINE.md#discord-rich-presence) are optional.
-- **[RetroAchievements](docs/GAME.md#retroachievements)** — Earn Casual Mode achievements on the US and European discs.
 - **[Saves](docs/GAME.md#progress-and-recordings)** — Keep multiple riders, edit a practice copy or
   [suspend an offline race](docs/GAME.md#suspending-a-race) and resume it later.
 - **[Replays](docs/GAME.md#native-replays-and-ghosts)** — Watch a ride in Replay Theater, race a ghost,
   record video or [compare frame times](docs/GAME.md#replay-benchmarks) on the same lap.
 
-[First-release notes](RELEASE.md) · [Graphics benchmark](docs/GAME.md#performance-benchmark)
+[Release notes](RELEASE.md) · [Graphics benchmark](docs/GAME.md#performance-benchmark)
 
 ## Discs
 
@@ -74,8 +81,8 @@ The Mac package may arrive separately.
 
 All three releases have 40 License School tests. The counts above follow the playable menus.
 
-**Online riders need the same build and disc release.** European players can choose different
-languages. Public 0.1.0 uses protocol 8. If you have an earlier 0.1.0 playtest, update before joining.
+**Online riders need the same disc release.** European players can choose different languages.
+Everyone in a 0.2 lobby needs TT 0.2.x. For LAN or direct joins, use the same full version.
 
 ## How it works
 

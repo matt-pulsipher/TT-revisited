@@ -4,6 +4,7 @@ TTR_GAME_UI=1 and TTR_DISC enable the local network tests. Set TTR_RELAY to a
 built gt3r-relay for session codes. With an international build, TTR_DISC_EU
 and optionally TTR_DISC_JP exercise regional matching. All traffic is local.
 """
+import configparser
 import os
 from pathlib import Path
 import re
@@ -66,7 +67,10 @@ class OnlineGameTest(unittest.TestCase):
         if course == "club_ring":
             recipes = folder / "mods" / "club" / "courses"
             recipes.mkdir(parents=True)
-            (recipes / "club_ring.ini").write_text("[course]\nname = Club Ring\nbase = tt_tsukuba\n")
+            (recipes.parent / "club.png").write_bytes((ROOT / "packaging" / "icon.png").read_bytes())
+            (recipes / "club_ring.ini").write_text(
+                "[course]\nname = Club Ring\nbase = tt_tsukuba\n"
+                "[menu]\nshort_name = Club\ndescription.ES = Circuito del club.\nmap = club.png\n")
         selections = ("bike = ttsu0020\nopponents = 2\ncpu1 = ttho0035\ncpu2 = ttka0017\ncpu_ahead = 1"
                       if name == "Host" else "bike = ttya0030\ncontrols = 2\nsteering = 1")
         (folder / "config.ini").write_text(
@@ -139,7 +143,13 @@ class OnlineGameTest(unittest.TestCase):
         self.wait_for(guest, "installed course club_ring")
         installed = list((guest[1] / "mods").glob("dl-*/courses/club_ring.ini"))
         self.assertEqual(len(installed), 1)
-        self.assertIn("tt_tsukuba", installed[0].read_text())
+        recipe = configparser.ConfigParser(interpolation=None)
+        recipe.read(installed[0])
+        self.assertEqual(recipe["course"]["base"], "tt_tsukuba")
+        self.assertEqual(recipe["menu"]["short_name"], "Club")
+        self.assertEqual(recipe["menu"]["description.ES"], "Circuito del club.")
+        course_map = installed[0].parents[1] / recipe["menu"]["map"]
+        self.assertTrue(course_map.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertEqual(self.finish(host, 0, 120, "club_ring")[1], self.finish(guest, 1, 120, "club_ring")[1])
 
     @unittest.skipUnless(EU_DISC, "set TTR_DISC_EU with an international build")

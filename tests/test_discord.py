@@ -108,9 +108,9 @@ class DiscordTest(unittest.TestCase):
                     listener.accept()
 
     def test_privacy_controls(self):
-        # From the first Display row to Disc & saves. Turn on activity,
-        # disable invitations and opt in to displaying the code separately.
-        keys = ("wait30," + "r1," * 4 + "wait20," + "down," * 6 +
+        # In Disc & saves, go past RetroAchievements to Discord. Turn on
+        # activity, disable invitations and opt in to showing the code.
+        keys = ("wait30," + "r1," * 4 + "wait20," + "down," * 7 +
                 "wait5,right,wait20,down,wait10,left,wait20,down,wait10,right,wait20")
         proc, listener = self.client("Settings", ["--screen", "settings"], config="", frames=320, keys=keys, fast=False)
         _, stream = self.connect(listener)

@@ -1,10 +1,13 @@
 # Online battle
 
-Bring two to six copies of TT Revisited, one rider per copy. Use the same
-build and **the same Tourist Trophy disc release** on each machine. TT uses
-GT4 Revisited's lobby layout and networking, with its own sessions.
-The public 0.1.0 build uses protocol 8. Earlier 0.1.0 playtests cannot
-join these lobbies, even though the version number matches.
+Bring two to six copies of TT Revisited, one rider per copy. Use **the same
+Tourist Trophy disc release** on each machine. TT uses GT4 Revisited's lobby
+layout and networking, with its own sessions.
+
+**Update together before joining a 0.2 lobby.** Session codes work across
+0.2.x patch releases. For LAN or direct joins, use the same full version.
+TT 0.1.x and 0.2.x use separate lobbies even though both public releases
+use protocol 8.
 
 From the title screen, press Select or tap **TTR menu** to open the launcher.
 Choose **Online battle** just below **Quick race**. You can also launch directly.
@@ -85,6 +88,10 @@ through the relay**. A code can connect riders directly. If a course is
 too large for the relay, install it before joining or connect directly.
 Only the selected recipe and its required mod files travel. Disc references
 are resolved on each player's machine.
+
+The download includes the course's menu details and the photos, thumbnails,
+maps and logos it references. Keep those PNG files inside the mod folder.
+Each can be up to 4 MiB and 2048 pixels per side.
 
 ## Set up the race
 
