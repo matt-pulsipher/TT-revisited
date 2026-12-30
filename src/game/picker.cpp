@@ -102,6 +102,21 @@ public:
         scene_.draw(app_, ui, bike(c), paint, box, true);
         return true;
     }
+    gt3r::PickerStats stock(const gt3r::PickerCar& c) override {
+        const auto& b = bike(c);
+        gt3r::PickerStats s;
+        s.category("Type", b.racing ? "Racing" : "Street");
+        s.category("Gearbox", b.gearbox());
+        s.cc = b.cc;
+        s.power = b.engine.rpm.empty() ? 0 : b.display_power(unit_);
+        s.unit = unit_.name;
+        s.weight = b.weight;
+        if (s.cc) s.details.emplace_back("Engine", std::to_string(s.cc) + " cc");
+        s.details.emplace_back("Power", b.power_label(unit_));
+        if (s.weight) s.details.emplace_back("Weight", std::to_string(s.weight) + " kg");
+        if (!b.engine.rpm.empty()) s.details.emplace_back("Rev limit", std::to_string(b.engine.rev_limit) + " rpm");
+        return s;
+    }
     std::vector<std::pair<std::string, std::string>> specs(const gt3r::PickerCar& c) override {
         const auto& b = bike(c);
         return {{"Engine", std::to_string(b.cc) + " cc"}, {"Gearbox", b.gearbox()},

@@ -157,6 +157,12 @@ See the [shared overlay guide](../engine/gt3r/docs/OVERLAYS.md).
 
 ### Offline events
 
+In the Event creator, highlight a bike to see its stock specifications.
+Open **Filter / Sort** (Square) to narrow the list to street or racing bikes
+and a gearbox type. Choose a sort order by name, power, weight or displacement,
+then **Show results**. The picker keeps those choices as you add opponents.
+Bikes without a published power figure appear last when sorting by power.
+
 Install and enable a TT event mod in **Settings → Mods**. Open **Event creator**, choose the event
 and select **Ride**. The Event row only appears when compatible presets are installed. Choose
 **Custom** to return to the ordinary editor. *Tsukuba Sprint* demonstrates a fixed grid and
