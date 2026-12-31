@@ -488,6 +488,23 @@ class Race final:public TrackScreen {
         r.online=offer.online!=nullptr;
         r.mode=playback?overlay::Mode::Replay:offer.demo?overlay::Mode::Watch:overlay::Mode::Drive;
         r.course=offer.track;
+        auto& session=r.session;
+        switch(offer.mode) {
+        case Mode::License: session.kind="license"; break;
+        case Mode::Challenge: session.kind="challenge"; break;
+        case Mode::TimeTrial: session.kind="time_trial"; break;
+        case Mode::Free: session.kind="free_run"; break;
+        case Mode::Practice: session.kind="practice"; break;
+        case Mode::Single: case Mode::Duel: case Mode::Championship: case Mode::Battle:
+            session.kind="race"; break;
+        }
+        for(size_t i=0;i<race->rules.targets.size();++i)
+            if(race->rules.targets[i])session.targets[i]=race->rules.targets[i]*.001;
+        if(!race->rules.disqualify && race->course.sectors)session.sections=int(race->course.sectors)+1;
+        if(!playback && !offer.demo) {
+            const auto& status=race->entries.at(seat(0)).status;
+            session.wrong_way=status.kind==timing::StatusLine::WrongWay && status.level()>motion::F{};
+        }
         r.length=race->field.length;
         r.elapsed=race->elapsed()*.001;
         r.laps=race->rules.trial?0:race->rules.laps;
@@ -528,6 +545,13 @@ class Race final:public TrackScreen {
             }
             e.speed=s.get(0x5e0);
             e.laps=rider.laps;
+            // The same cumulative time and one-based split shown by RacePanels.
+            // RaceFeed coalesces repeated samples until the next notice.
+            if(session.sections && rider.panels.section && rider.split) {
+                e.section=rider.panels.section;
+                e.section_lap=rider.laps+1;
+                e.section_time=rider.split*.001;
+            }
             e.distance=rider.progress;
             if(r.can_direct)for(int n=0;n<r.cameras;++n) {
                 const auto& shot=cameras.records[size_t(n)];

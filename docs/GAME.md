@@ -153,6 +153,9 @@ These switches start off. Only turn them on if you trust the author. If the mod�
 permissions change, review it again. A pack’s bikes or events can stay enabled separately.
 Split screen keeps the original display. Online rides follow the host’s
 [race display rule](ONLINE.md#set-up-the-race).
+API 2 scripts can read `f.session.kind` (including `license` and `challenge`), timed medal targets
+and the rider’s wrong-way indicator. Where the lap display shows split times, the `section` event
+carries that cumulative lap time in seconds. A full lap ends with a `lap` event.
 API 2 mods can play bundled clips during a ride and read the menu language. Use **Play sounds**
 to mute an individual mod. A retry or replay clears waiting clips. Race HUDs with `after_finish = on`
 can continue for three seconds after the rider finishes while the field is still running.
