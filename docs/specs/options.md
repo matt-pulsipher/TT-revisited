@@ -263,7 +263,7 @@ Theater and Photo Ride. R3 still reaches the viewfinder.
 | Heat haze and vignette | [The course and camera flags](presentation.md#replay-optics) must allow each pass. Haze defaults off. Vignette defaults on for playback. |
 | Depth of field | Off, Standard and High use the shared focus and aperture path. A still exposure uses its own lens. |
 | Replay trail | Off, the original Dive trail or the shutter blur with Full lighting. The startup fallback uses the original trail. |
-| Lighting and shading | Original, HDR and Full. Ray tracing requires Full. The GPU builds optional passes in the background. The original shadows and lights remain until the replacement is ready. |
+| Lighting and shading | Original, HDR and Full. On dry daytime tracks, Full uses the course’s sunlight data to reduce road glare in shade. Ray tracing requires Full. The GPU builds optional passes in the background. The original shadows and lights remain until the replacement is ready. |
 | Tire spray and dust | The optional renderer uses two contact points per machine. Normal smoke, leaves and sparks keep advancing in both modes. |
 
 The two halves of a split picture skip the full-frame passes.

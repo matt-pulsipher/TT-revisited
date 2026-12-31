@@ -1874,8 +1874,14 @@ class GameTest(GameHarness, unittest.TestCase):
 
         night = ride("night", "ttho0032", "tt_route5", "lighting_shading = full", "wait380,gas=1,wait290")
         built = "Optional rendering passes' pipelines built"
+        self.assertNotIn("Road shade:", night)
         if built in night and "TT effects tick=480 " in night.split(built)[1]:
             self.assertRegex(night, r"hdr=1 full=1 rays=0 night=1 lights=[1-9]")
+
+        day = ride("day", "ttho0032", "tt_trialmt", "lighting_shading = full", "wait380,gas=1,wait290")
+        if "full=1" in day:
+            self.assertEqual(day.count("Road shade:"), 1)
+
         route = "wait380,gas=1,wait160,steer=-1,wait150,steer=0,wait65,shot:turn,steer=1,wait160,shot:dirt"
         runs = [ride(mode, "ttya0024", "tt_laguna", "tire_spray = " + mode, route)
                 for mode in ("original", "volumetric")]
