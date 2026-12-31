@@ -2290,8 +2290,8 @@ end
                       "TT rules laps=2 standing=0", screen="quickrace", trace_input=True)
 
     def test_quick_race_forms(self):
-        # From Course, pass Laps, Bike, Transmission and Controls.
-        focus = "wait60," + "down," * 5
+        # From Course, pass Laps, Start type, Bike, Transmission and Controls.
+        focus = "wait60," + "down," * 6
         for keys, kind, roll, seat in (("", 1, 9, 0), ("right,", 0, -2, .008),
                                        ("right,right,", 2, 23, 0), ("left,", 3, 9, -.05)):
             with self.subTest(kind=kind):
@@ -2311,7 +2311,7 @@ end
         self.card.write_text(saved)
         with (self.data / "config.ini").open("a") as config:
             config.write("\n[ride]\ncourse = tt_nurburgring\n")
-        self.run_game("saved_form", "wait60," + "down," * 5 + "cross,wait20," + "down," * 4 +
+        self.run_game("saved_form", "wait60," + "down," * 6 + "cross,wait20," + "down," * 4 +
                       "cross,wait20,start,wait180", "TT ride tt_nurburgring ttsu0020 slots=4",
                       "TT form race type=1 height=173 roll=19.0 seat=0.000",
                       screen="quickrace")
