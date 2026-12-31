@@ -2258,6 +2258,34 @@ end
         self.run_game("event_resumed", self.RESUME + "start,wait50",
                       "TT resumed tt_tsukuba tick=278", screen="hub")
 
+    def test_quick_race_forms(self):
+        # From Course, pass Laps, Bike, Transmission and Controls.
+        focus = "wait60," + "down," * 5
+        for keys, kind, roll, seat in (("", 1, 9, 0), ("right,", 0, -2, .008),
+                                       ("right,right,", 2, 23, 0), ("left,", 3, 9, -.05)):
+            with self.subTest(kind=kind):
+                self.run_game(f"preset_{kind}", focus + keys + "start,wait180",
+                              f"TT form race type={kind} height=175 roll={roll:.1f} seat={seat:.3f}",
+                              screen="quickrace")
+        self.assertFalse(list(self.data.rglob("*.ttr")))
+
+    def test_quick_race_saved_form(self):
+        self.use_default_rider()
+        # Give A a non-preset roll and a different rider height.
+        header, forms = self.card.read_text().split("[forms]\n0 = ", 1)
+        first, rest = forms.split("\n", 1)
+        values = first.split()
+        values[5] = "19"
+        saved = (header + "[forms]\n0 = " + " ".join(values) + "\n" + rest).replace("options = 175 ", "options = 173 ")
+        self.card.write_text(saved)
+        with (self.data / "config.ini").open("a") as config:
+            config.write("\n[ride]\ncourse = tt_nurburgring\n")
+        self.run_game("saved_form", "wait60," + "down," * 5 + "cross,wait20," + "down," * 4 +
+                      "cross,wait20,start,wait180", "TT ride tt_nurburgring ttsu0020 slots=4",
+                      "TT form race type=1 height=173 roll=19.0 seat=0.000",
+                      screen="quickrace")
+        self.assertEqual(self.card.read_text(), saved)
+
     def test_launcher_riding_options(self):
         options = self.data / "gt4r-options.txt"
         options.write_text('professional_control_1p = "PRO"\nactive_steering_1p = 1\n'

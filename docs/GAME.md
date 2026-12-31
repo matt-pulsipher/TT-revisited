@@ -90,6 +90,12 @@ opens the model viewer. **Quick race** (Start) carries the bike and paint
 into setup. **Ride** stays available while you scroll through the grid and
 race rules.
 
+In **Quick race → Rider → Riding form**, choose Neutral (the default),
+Lean In / Lean Body, Lean Out / Lean Bike or Motard. With an active rider
+save you can also choose **Saved form A** through **D**. These use the
+rider’s saved pose and height. Quick race leaves your TT Mode settings
+unchanged.
+
 **Bike** opens **Makers** with the current bike and paint above the
 grid. Open the highlighted maker or choose another. **All makers** and
 **Find** work across brands. Up and Down browse bikes, Left and Right
