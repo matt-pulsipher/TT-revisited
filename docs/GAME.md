@@ -560,6 +560,22 @@ uses a generated guide. A missing title ride advances to the next
 selection. Demonstrations stay separate from personal saves, best
 laps and playlists.
 
+## Bike name logos
+
+TT stores bike name logos in `piece/bike_logo/<model>.img` on the disc.
+For a file replacement, keep the original filename and Tex1 format.
+Renaming a PNG to `.img` won't convert it.
+
+Use a **2.8:1** canvas for the artwork. On the US, European and Japanese
+discs, the visible area is 252 × 90 pixels except for
+`suzuki_gsx1400_rm_05.img`, which uses 378 × 135. Both have the same
+proportions.
+
+For a high-resolution master, work at 1008 × 360 and export to the
+original logo's dimensions. Keep the lettering in proportion and fill
+the remaining space with transparency. For example, center a 768 × 240
+logo on a 784 × 280 canvas before resizing to avoid stretching it vertically.
+
 ## Installed mod settings
 
 In **Settings → Mods**, open an installed mod and choose **Mod settings**.
