@@ -1973,6 +1973,14 @@ function on_hud(f)
     assert(#grid == 4)
     if first then
         first = false
+        assert(f.car == nil and f.course_data and #f.course_data.line > 100)
+        assert(not f.course_data.pit and #f.course_data.sectors == 2)
+        assert(f.session.kind == "race" and f.session.sections == 3)
+        assert(f.session.targets == nil and not f.session.wrong_way)
+        assert(language == "en" and not sound.busy())
+        assert(sound.play("bell") and sound.busy())
+        sound.clear()
+        assert(not sound.busy())
         assert(grid[1].id == 2 and grid[1].driver == "Morgan" and grid[1].ballast_kg == 10)
         assert(grid[2].id == 3 and grid[2].driver == "Aki")
         assert(grid[3].id == 1 and grid[3].player and grid[3].position == 3)
@@ -1980,7 +1988,7 @@ function on_hud(f)
     end
 end
 """
-        self.approve_grid_check(script)
+        self.approve_grid_check(script, audio=True)
         chosen = self.run_game("sprint", "wait40,right,wait24,start,wait520",
                                "TT event Tsukuba Sprint: tt_tsukuba, 2 laps, 3 opponents",
                                "TT rules laps=2 standing=1", "Starting Lua overlay 'check_grid'",
@@ -1989,10 +1997,13 @@ end
         self.assertNotIn("Overlay check_grid stopped", chosen)
         self.assertFalse((self.data / "race-results.json").exists())
 
-    def approve_grid_check(self, script):
+    def approve_grid_check(self, script, audio=False):
         mod = self.data / "mods" / "check_grid"
         mod.mkdir()
         (mod / "mod.ini").write_text("[mod]\nname = Grid check\n[extension]\napi = 2\ntype = hud\n")
+        if audio:
+            with (mod / "mod.ini").open("a") as config:
+                config.write("[sounds]\nbell = bell.wav\n")
         (mod / "main.lua").write_bytes(script)
         digest = hashlib.sha256(b"hud2:00:" + hashlib.sha256(script).hexdigest().encode()).hexdigest()
         with (self.data / "config.ini").open("a") as config:
