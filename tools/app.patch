@@ -1878,12 +1878,12 @@
      }
 
      static Binding button(const char* label, PadButton b, bool menu = false) {
-@@ -449,10 +469,16 @@
-     std::vector<Binding> bindings(const gt3r::InputManager& in) const {
-         const bool wheel = in.wheel_steering(player_);
-         std::vector<Binding> out{axis("Steer (an axis)", gt3r::InputSource::Half::Full), axis("Steer left", gt3r::InputSource::Half::Negative), axis("Steer right", gt3r::InputSource::Half::Positive),
--                                 button("Accelerate", PadButton::Cross), button("Brake", PadButton::Square), button("Handbrake", PadButton::Circle), button("Reverse", PadButton::Triangle)};
-+                                 button("Accelerate", PadButton::Cross), button("Brake", PadButton::Square), button("Rear brake", PadButton::Circle), button("Reverse", PadButton::Triangle)};
+@@ -462,10 +482,16 @@
+             out.push_back(button("Steer right (digital)", PadButton::Right));
+         }
+-        for (const Binding& b : {button("Accelerate", PadButton::Cross), button("Brake", PadButton::Square), button("Handbrake", PadButton::Circle), button("Reverse", PadButton::Triangle)})
++        for (const Binding& b : {button("Accelerate", PadButton::Cross), button("Brake", PadButton::Square), button("Rear brake", PadButton::Circle), button("Reverse", PadButton::Triangle)})
+             out.push_back(b);
          // The nitrous (player_controls.h kNitrousControl): the engine's extra control, on every device.
          Binding nitrous;
 -        nitrous.label = "Nitrous", nitrous.target = gt3r::extra_control(input::kNitrousControl);
