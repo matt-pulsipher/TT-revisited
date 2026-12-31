@@ -219,8 +219,9 @@ class Setup final : public Screen {
                 if(n)offer.track=courses[size_t((int(index-db->circuits.begin())+d+n)%n)].label;
             };
             if (!offer.timed()) rows.choice("Laps",laps,offer.laps-1,[this](size_t i){offer.laps=int(i)+1;});
-            if(custom){
+            if(offer.mode==Mode::Single)
                 rows.choice("Start type",{"Rolling","Standing"},offer.standing,[this](size_t i){offer.standing=i!=0;});
+            if(custom){
                 rows.choice("Contact penalty",{"Off","5 seconds","10 seconds","15 seconds"},offer.penalty/5,
                     [this](size_t i){offer.penalty=int(i)*5;});
             }
