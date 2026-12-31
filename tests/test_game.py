@@ -2262,8 +2262,22 @@ end
                       self.SUSPEND + "left,cross,wait55",
                       "TT ride tt_tsukuba ttsu0020 slots=4 hold=479", "TT suspended tt_tsukuba tick=278",
                       screen="eventcreator")
-        self.run_game("event_resumed", self.RESUME + "start,wait50",
-                      "TT resumed tt_tsukuba tick=278", screen="hub")
+        # Use one local track so a start jingle cannot satisfy the music check.
+        folder = self.data / "music"
+        folder.mkdir(exist_ok=True)
+        with wave.open(str(folder / "Resume.wav"), "wb") as song:
+            song.setparams((1, 2, 8000, 0, "NONE", "NONE"))
+            song.writeframes(bytes(80000))
+        with (self.data / "config.ini").open("a") as settings:
+            settings.write("\n[music]\nsource = yours\n")
+        log = self.run_game("event_resumed", self.RESUME + "start,wait50",
+                            "TT resumed tt_tsukuba tick=278", screen="hub", trace_sound=True)
+        resumed = log.split("TT resumed tt_tsukuba tick=278", 1)[1]
+        songs = [line for line in resumed.splitlines() if "Sound: song " in line]
+        self.assertEqual(len(songs), 1)
+        self.assertIn("Resume.wav", songs[0])
+        self.assertNotIn("not played", songs[0])
+        self.assertNotIn("Sound: count_s at", resumed)
 
     def test_launcher_riding_options(self):
         options = self.data / "gt4r-options.txt"

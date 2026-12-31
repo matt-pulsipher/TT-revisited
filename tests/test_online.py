@@ -5,6 +5,7 @@ built gt3r-relay for session codes. With an international build, TTR_DISC_EU
 and optionally TTR_DISC_JP exercise regional matching. All traffic is local.
 """
 import configparser
+import json
 import os
 from pathlib import Path
 import re
@@ -61,16 +62,23 @@ class OnlineGameTest(unittest.TestCase):
         relay = self.spawn(self.folder, [RELAY, "--port", str(self.port)])
         self.wait_for(relay, "listening on UDP")
 
-    def client(self, name, args, keys, end, *, disc=DISC, language="", address="", course="tt_tsukuba"):
+    def client(self, name, args, keys, end, *, disc=DISC, language="", address="", course="tt_tsukuba",
+               source=False, reuse=False):
         folder = self.folder / name
-        folder.mkdir()
-        if course == "club_ring":
+        folder.mkdir(exist_ok=reuse)
+        if course == "club_ring" and not reuse:
             recipes = folder / "mods" / "club" / "courses"
             recipes.mkdir(parents=True)
             (recipes.parent / "club.png").write_bytes((ROOT / "packaging" / "icon.png").read_bytes())
             (recipes / "club_ring.ini").write_text(
                 "[course]\nname = Club Ring\nbase = tt_tsukuba\n"
                 "[menu]\nshort_name = Club\ndescription.ES = Circuito del club.\nmap = club.png\n")
+            if source:
+                receipts = folder / "gamebanana" / "26838"
+                receipts.mkdir(parents=True)
+                (receipts / "42.json").write_text(json.dumps({
+                    "game": 26838, "source": "GameBanana", "submission": 42, "file": 99, "paths": {"club": "a" * 64}
+                }))
         selections = ("bike = ttsu0020\nopponents = 2\ncpu1 = ttho0035\ncpu2 = ttka0017\ncpu_ahead = 1"
                       if name == "Host" else "bike = ttya0030\ncontrols = 2\nsteering = 1")
         (folder / "config.ini").write_text(
@@ -151,6 +159,27 @@ class OnlineGameTest(unittest.TestCase):
         course_map = installed[0].parents[1] / recipe["menu"]["map"]
         self.assertTrue(course_map.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertEqual(self.finish(host, 0, 120, "club_ring")[1], self.finish(guest, 1, 120, "club_ring")[1])
+
+    def test_course_source_survives_rehosting(self):
+        host = self.client("Host", ["--host"], "wait3000", 3000, course="club_ring", source=True)
+        for name in ("Guest", "Next"):
+            self.wait_for(host, "hosting on UDP port")
+            # Back out of the source picker, reopen it and choose Host. No network catalog access.
+            guest = self.client(name, ["--screen", "online"],
+                                "wait35,down,down,down,cross,enter,wait100,cross,wait10,circle,wait10,cross,wait10,cross,wait110",
+                                330, address=f"127.0.0.1:{self.port}")
+            self.wait_for(guest, "installed course club_ring")
+            self.assertEqual(guest[0].wait(timeout=30), 0)
+            stop_process(host[0])
+            receipts = list((guest[1] / "gamebanana" / "26838" / "multiplayer").glob("dl-*.json"))
+            self.assertEqual(len(receipts), 1)
+            record = json.loads(receipts[0].read_text())
+            self.assertEqual((record["submission"], record["file"]), (42, 99))
+            self.assertEqual(record["installed"], record["package"])
+            self.assertEqual(receipts[0].stem, "dl-" + record["package"][:12])
+            if name == "Guest":
+                self.port = free_port()
+                host = self.client(name, ["--host"], "wait3000", 3000, course="club_ring", reuse=True)
 
     @unittest.skipUnless(EU_DISC, "set TTR_DISC_EU with an international build")
     def test_release_groups(self):

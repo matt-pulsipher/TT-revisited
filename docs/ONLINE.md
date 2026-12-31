@@ -83,11 +83,18 @@ or **Leave lobby** to decline. A conflicting copy stays untouched. Disable
 it before rejoining. The host can start once everyone has confirmed the
 course and is ready. Changing the course clears those confirmations.
 
-A package can be up to **128 MiB on a direct connection** or **32 MiB
-through the relay**. A code can connect riders directly. If a course is
-too large for the relay, install it before joining or connect directly.
-Only the selected recipe and its required mod files travel. Disc references
-are resolved on each player's machine.
+If the host got the course through the GameBanana browser, choose **Host**
+or **GameBanana (full ZIP)**. GameBanana downloads the original file, which
+may contain several mods. Only the selected course and its required files
+are installed, after checking the package size and SHA-256 against the
+host's copy. If the file is unavailable or differs, you can try the host.
+Both routes remember the submission and file IDs so you can offer the
+same choice when you host that course later.
+
+Course packages can be up to **128 MiB**. Host transfers through the relay
+are limited to **32 MiB**. For larger courses, use GameBanana when offered,
+install the course before joining or connect directly. A code can connect
+riders directly. Disc references are resolved on each player's machine.
 
 The download includes the course's menu details and the photos, thumbnails,
 maps and logos it references. Keep those PNG files inside the mod folder.
