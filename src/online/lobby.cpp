@@ -170,12 +170,14 @@ void Lobby::validate(const Rules& r) const {
         check(opp.skill >= 0 && opp.skill <= 2 && !opp.bike.garage && opp.bike.tune == tour::Tune{}, "Invalid CPU bike");
 }
 
-void Lobby::publish(const Rules& r, bool new_round, std::optional<net::CourseMod> course) {
+void Lobby::publish(const Rules& r, bool new_round, std::optional<net::CourseMod> course, gt3r::gb::Source source) {
     check(session_.is_host() && session_.in_lobby(), "Only the host can change this race");
     validate(r);
     check(r.cpu.size() + session_.players().size() <= kRiders, "Grid full");
     const auto& old = session_.settings();
-    if (!new_round && revision_ && r == rules_ && old.tt_revision == revision_ && old.course_mod == course) return;
+    if (!course) source = {};
+    if (!new_round && revision_ && r == rules_ && old.tt_revision == revision_ &&
+        old.course_mod == course && old.tt_course_source == source) return;
     std::vector<Bytes> computers;
     net::Settings s;
     s.course = r.course;
@@ -199,6 +201,7 @@ void Lobby::publish(const Rules& r, bool new_round, std::optional<net::CourseMod
     session_.cancel_start();
     for (size_t i = 0; i < computers.size(); ++i) session_.set_cpu_car_info(int(i), computers[i]);
     s.course_mod = std::move(course);
+    s.tt_course_source = source;
     s.tt_revision = ++revision_;
     s.tt_boost = u8(r.boost);
     s.tt_wear = u8(r.wear);
