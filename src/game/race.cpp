@@ -573,6 +573,8 @@ class Race final:public TrackScreen {
 
     void restart() {
         achievement_grid=false;
+        hud.overlay_sounds.clear();
+        host.overlays.set_language(menu_language(*host.db()));
         host.overlays.begin_race(host.data_dir());
         overlay_tires.clear();
         quiet();
@@ -1877,6 +1879,8 @@ public:
     }
     void update(App& app,double dt)override {
         if(app.device_testing())return device_frame(app,dt);
+        if(stage!=Stage::Paused && overlay_view() && !(playback && playback->paused()))
+            hud.overlay_sounds.update(app.audio().voices());
         if (playing() && !editor && !shoot && !playback && !preview_shots && !restoring && !(network && network->menu()))
             app.note_driving();
         if(network)return online_update(app,dt);
