@@ -4,6 +4,7 @@
 #include "game/playback.h"
 #include "gt4r/app/game_area.h"
 #include "gt4r/menu/game.h"
+#include "gt4r/race/course_sheet.h"
 #include "gt4r/race/race_flow.h"
 #include "gt4r/race/race_display.h"
 #include "gt4r/audio/app_sound.h"
@@ -23,7 +24,19 @@ void Instruments::prepare(App& app,ByteSpan map) {
     if(!display->ready())throw FormatError("Cannot read Tourist Trophy's race display");
 }
 
-void Instruments::setup(const Ride& ride) {
+void Instruments::setup(const Ride& ride,const tt::race::Session& race,bool broadcast) {
+    // Walk the surface during ride setup, before the HUD draws its first frame.
+    overlay_course.reset();
+    if(broadcast && !ride.halves() && !ride.attract && !ride.develop && !ride.best_shot) {
+        gt4r::race::CourseSheetRace info;
+        info.lines=&race.field.lines;
+        if(race.rules.goal>=0) {
+            info.start=race.rules.start;
+            info.goal=race.rules.goal;
+        }
+        for(unsigned i=0;i<race.course.sectors;++i)info.sectors.push_back(race.course.sector[i].host());
+        overlay_course=gt4r::race::course_sheet(race.field.ground,info);
+    }
     steering={};
     if(!ride.settings)return;
     const auto& settings=*ride.settings;
@@ -229,6 +242,7 @@ void Instruments::draw(Ui& ui,const tt::race::Session& race,const Ride& ride,int
                        player!=ride.online->local || network->session.result(player).out))return display->draw(ui,h);
     gt3r::overlay::Hud data;
     data.online=ride.online!=nullptr;
+    if(overlays->broadcast(data.online))data.course=overlay_course;
     data.finished=e.finished;
     data.mode=playback?gt3r::overlay::Mode::Replay:ride.demo?gt3r::overlay::Mode::Watch:gt3r::overlay::Mode::Drive;
     data.width=ui.width(),data.height=ui.height(),data.time=h.time;

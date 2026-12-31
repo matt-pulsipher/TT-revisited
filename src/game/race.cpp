@@ -659,7 +659,7 @@ class Race final:public TrackScreen {
         rejoined=0;
         published=false;
         offer.settings=menu::settings_of(game);
-        hud.setup(offer);
+        hud.setup(offer,*race,host.overlays.broadcast(offer.online!=nullptr));
         if(trace_ui()) {
             const auto& v=hud.picture.v;
             const char* mode=offer.demo?"demo":offer.replay?"replay":"race";

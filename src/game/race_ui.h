@@ -16,12 +16,13 @@ class Instruments {
     std::shared_ptr<const gt4r::race::StrobeMovie> pause_movie;
     std::unique_ptr<gt4r::race::StrobePlayer> pause;
     std::string pause_action;
+    std::shared_ptr<const gt3r::overlay::CourseSheet> overlay_course;
     motion::SteeringDisplay steering;
 public:
     gt3r::overlay::SoundQueue overlay_sounds;
     RaceHud& hud(){return *display;}
     bool metric=false;
-    void setup(const Ride&);
+    void setup(const Ride&,const tt::race::Session&,bool broadcast);
     gt4r::race::PictureSettings picture;
     void prepare(App&,ByteSpan map);
     void draw(Ui&,const tt::race::Session&,const Ride&,int player,int frame,int count,int camera,

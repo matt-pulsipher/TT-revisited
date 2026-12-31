@@ -1973,6 +1973,8 @@ function on_hud(f)
     assert(#grid == 4)
     if first then
         first = false
+        assert(f.car == nil and f.course_data and #f.course_data.line > 100)
+        assert(not f.course_data.pit and #f.course_data.sectors == 2)
         assert(f.session.kind == "race" and f.session.sections == 3)
         assert(f.session.targets == nil and not f.session.wrong_way)
         assert(language == "en" and not sound.busy())
