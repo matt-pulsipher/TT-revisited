@@ -87,7 +87,8 @@ public:
     BuiltBike build(const BikeChoice&) const;
     void select(const BikeChoice&);
     // A changed course package also invalidates votes if the label stays the same.
-    void publish(const Rules&, bool new_round = false, std::optional<net::CourseMod> course = std::nullopt);
+    void publish(const Rules&, bool new_round = false, std::optional<net::CourseMod> course = std::nullopt,
+                 gt3r::gb::Source source = {});
     void ready(bool);
     bool ready(const net::Player&) const;
     bool all_ready() const;
