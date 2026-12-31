@@ -5,12 +5,18 @@
 #include "tt/rider_dimensions.h"
 #include "tt/rider_edit.h"
 #include "gt4r/formats/course/course_file.h"
+#include "gt4r/formats/course/course_recipe.h"
+#include "gt4r/net/course_package.h"
+#include "gt4r/net/gamebanana_package.h"
 #include "net/relay_server.h"
+#include "vfs/gamebanana_install.h"
+#include "vfs/mod_archive.h"
 #include "tt/bike_tire.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <iostream>
 #include <thread>
 
@@ -138,6 +144,61 @@ using namespace std::chrono_literals;
 
 void check(bool ok, const std::string& why) {
     if (!ok) throw std::runtime_error(why);
+}
+
+// Emulate the TT catalog and a multi-course ZIP without opening a network connection.
+void gamebanana_course(gt3r::Volume& disc, gt4r::db::SpecDb& db) {
+    namespace gb = gt3r::gb;
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / ("ttr-course-" + std::to_string(net::now_ms()));
+    check(fs::create_directory(root), "temporary course profile");
+    struct Cleanup {
+        fs::path path;
+        ~Cleanup() { std::error_code ec; fs::remove_all(path, ec); }
+    } cleanup{root};
+    const auto owner = root.generic_string() + "/", guest = owner + "guest/";
+    fs::create_directory(guest);
+    const auto bytes = [](std::string_view s) { return Bytes(s.begin(), s.end()); };
+    const auto zip = gt3r::write_zip({
+        {"club/mod.ini", bytes("[mod]\nname = Club\n")},
+        {"club/courses/club_ring.ini", bytes("[course]\nname = Club Ring\nbase = tt_tsukuba\n")},
+        {"extra/mod.ini", bytes("[mod]\nname = Extra\n")},
+        {"extra/courses/extra_ring.ini", bytes("[course]\nname = Extra Ring\nbase = tt_tsukuba\n")}});
+    const auto profile = bytes(R"({"_idRow":42,"_sName":"Course pack","_sInitialVisibility":"show","_aGame":{"_idRow":26838},
+        "_aFiles":[{"_idRow":99,"_sFile":"pack.zip","_sDownloadUrl":"https://gamebanana.com/dl/99",
+        "_sAvState":"done","_sAvResult":"clean","_sAnalysisState":"done","_sAnalysisResult":"ok","_nFilesize":)" +
+        std::to_string(zip.size()) + "}]}");
+    gb::Job job;
+    gb::Client client(26838, [&](const std::string& url, const gb::Job&, const gb::Sink& sink) -> gb::Response {
+        if (url.ends_with("/42/ProfilePage")) sink(profile);
+        else if (url == "https://gamebanana.com/dl/99") sink(zip);
+        else return {404, {}};
+        return {200, {}};
+    });
+    const auto mod = client.detail(job, 42);
+    auto preview = gb::prepare(job, client, owner, mod, mod.files.at(0));
+    gb::commit(job, owner, *preview);
+    gt3r::Vfs vfs(&disc);
+    vfs.set_course_recipes(gt4r::course::mod_course_recipes(&disc));
+    vfs.scan_mods(owner + "mods", nullptr);
+    gt4r::net::Member host;
+    host.course = "club_ring";
+    const auto course = gt3r::game::build_course_package(vfs, gt4r::net::gt4_course_format(), host.course);
+    const auto source = gt4r::net::GameBananaSources(owner).describe(host, db, vfs, course.offer.hash).course;
+    check(source == gb::Source{42, 99}, "TT browser receipt");
+    gt4r::net::GameBananaRequest request{gt4r::net::PackageKind::Course, source, false,
+                                         {{host.course, course.offer.hash, course.offer.size}}};
+    std::shared_ptr<gb::Preview> archive;
+    auto result = gt4r::net::download_packages(job, client, guest, disc, request, archive);
+    check(result.size() == 1 && result.front() == course.blob, "selected course from original ZIP");
+    check(!fs::exists(guest + "mods"), "ZIP contents installed before verification");
+    request.items.front().hash = std::string(64, '0');
+    try {
+        gt4r::net::download_packages(job, client, guest, disc, request, archive);
+    } catch (const gt3r::FormatError&) {
+        return;
+    }
+    throw std::runtime_error("accepted a different version of a course");
 }
 
 // Pump until ready() holds, failing with why after timeout_ms.
@@ -353,6 +414,7 @@ void run(gt4r::Disc& image, gt4r::db::SpecDb& db, const tt::game::Catalog& catal
         check(host.session.players().size() == 1, "incompatible disc occupied a place");
     }
     guest.session.set_clock_skew(120);
+    if (!via) guest.session.set_caps(net::kCaps); // older TT guest, strict settings length
     check(via ? guest.session.join_code(server, host.session.code(), "Guest", b.model, 0)
               : guest.session.join(address, "Guest", b.model, 0), "join");
     guest.lobby.select(b);
@@ -373,8 +435,10 @@ void run(gt4r::Disc& image, gt4r::db::SpecDb& db, const tt::game::Catalog& catal
     net::CourseMod offer{std::string(64, 'a'), 33u << 20, "Club Circuit"};
     rules.wear = 2;
     rules.strict = true;
-    host.lobby.publish(rules, false, offer);
+    const gt3r::gb::Source source{42, 99};
+    host.lobby.publish(rules, false, offer, source);
     wait([&] { return guest.session.settings().course_mod == offer; }, "required course settings");
+    check(guest.session.settings().tt_course_source == (via ? source : gt3r::gb::Source{}), "course source negotiation");
     check(guest.lobby.rules() == rules && !guest.session.course_ready() && !host.lobby.all_ready(),
           "course and rider rules must change together");
     guest.session.set_ready(true);
@@ -386,6 +450,7 @@ void run(gt4r::Disc& image, gt4r::db::SpecDb& db, const tt::game::Catalog& catal
     offer.hash = std::string(64, 'b');
     host.lobby.publish(rules, false, offer);
     wait([&] { return guest.session.settings().course_mod == offer; }, "replacement course");
+    check(!guest.session.settings().tt_course_source, "stale course source");
     guest.session.confirm_course(previous);
     check(!guest.session.course_ready() && !host.session.course_ready() && !host.lobby.all_ready(),
           "stale course confirmation");
@@ -683,6 +748,7 @@ int main(int argc, char** argv) try {
     net::Session session;
     Lobby lobby(session, db, catalog, image->info());
     std::cout << "Online group " << lobby.disc().name << " (" << lobby.disc().id << ")\n";
+    gamebanana_course(disc, db);
     catalog_checks(db, catalog, lobby);
     layouts(disc, db, catalog, lobby);
     full_room(*image, db, catalog);

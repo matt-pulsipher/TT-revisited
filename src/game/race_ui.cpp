@@ -234,7 +234,8 @@ void Instruments::draw(Ui& ui,const tt::race::Session& race,const Ride& ride,int
                      frame,player,camera,count,s.read().word(0x5b0),s.get(0x4c4),h.speed,
                      motion::meter_speed(motion::F(h.speed),!metric),h.rpm,h.throttle,h.brake,h.rear_brake,
                      h.air_load,meter.metres,int(h.tires_on),h.tire_rgb[0],h.tire_rgb[1]);
-    if(!overlays || !overlays->active(gt3r::overlay::Hook::Hud,ride.online!=nullptr) || h.opacity<=0 ||
+    const bool results=e.finished && !playback && !ride.demo && !rules.disqualify;
+    if(!overlays || !overlays->active(gt3r::overlay::Hook::Hud,ride.online!=nullptr) || (!results && h.opacity<=0) ||
        ((playback || ride.demo || ride.replay || e.finished) && !overlays->broadcast(ride.online!=nullptr)))
         return display->draw(ui,h);
     if(ride.online && (!network || network->menu() || network->session.phase()!=online::Race::Phase::Riding ||
@@ -262,7 +263,13 @@ void Instruments::draw(Ui& ui,const tt::race::Session& race,const Ride& ride,int
         if(i==size_t(player))data.player=v;
         else data.opponents.push_back(v);
     }
-    const auto commands=overlays->draw(data);
+    float opacity=h.opacity;
+    if(results) {
+        data.results_time=ms>=e.time?(ms-e.time)*.001:0;
+        using namespace gt3r::overlay;
+        opacity=float(std::clamp((kAfterFinishSeconds+kAfterFinishFade-data.results_time)/kAfterFinishFade,0.,1.));
+    }
+    const auto commands=overlays->draw(data,&overlay_sounds);
     const auto hidden=overlays->hidden();
     if(hidden & gt3r::overlay::Order)h.show_position=false;
     if(hidden & gt3r::overlay::Lap)h.show_lap=false;
@@ -270,7 +277,7 @@ void Instruments::draw(Ui& ui,const tt::race::Session& race,const Ride& ride,int
     if(hidden & gt3r::overlay::Timing)h.show_time=h.show_lap=false;
     if(hidden & gt3r::overlay::Meters)h.show_meter=false;
     display->draw(ui,h);
-    gt3r::overlay::render(ui,commands,{0,0,1,h.opacity});
+    gt3r::overlay::render(ui,commands,{0,0,1,opacity});
 }
 
 void Instruments::open_pause(App& app,const Ride& ride) {

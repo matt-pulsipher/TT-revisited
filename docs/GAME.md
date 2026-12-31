@@ -155,6 +155,12 @@ Split screen keeps the original display. Online rides follow the host’s
 [race display rule](ONLINE.md#set-up-the-race).
 API 2 broadcast HUDs can read `f.course_data` for the road outline, split points and timed
 sections. TT supplies no pit lane or `f.car` table. Each script gets its own copy of the course.
+API 2 scripts can read `f.session.kind` (including `license` and `challenge`), timed medal targets
+and the rider’s wrong-way indicator. Where the lap display shows split times, the `section` event
+carries that cumulative lap time in seconds. A full lap ends with a `lap` event.
+API 2 mods can play bundled clips during a ride and read the menu language. Use **Play sounds**
+to mute an individual mod. A retry or replay clears waiting clips. Race HUDs with `after_finish = on`
+can continue for three seconds after the rider finishes while the field is still running.
 See the [shared overlay guide](../engine/gt3r/docs/OVERLAYS.md).
 
 ### Offline events
@@ -562,6 +568,22 @@ uses a generated guide. A missing title ride advances to the next
 selection. Demonstrations stay separate from personal saves, best
 laps and playlists.
 
+## Bike name logos
+
+TT stores bike name logos in `piece/bike_logo/<model>.img` on the disc.
+For a file replacement, keep the original filename and Tex1 format.
+Renaming a PNG to `.img` won't convert it.
+
+Use a **2.8:1** canvas for the artwork. On the US, European and Japanese
+discs, the visible area is 252 × 90 pixels except for
+`suzuki_gsx1400_rm_05.img`, which uses 378 × 135. Both have the same
+proportions.
+
+For a high-resolution master, work at 1008 × 360 and export to the
+original logo's dimensions. Keep the lettering in proportion and fill
+the remaining space with transparency. For example, center a 768 × 240
+logo on a 784 × 280 canvas before resizing to avoid stretching it vertically.
+
 ## Installed mod settings
 
 In **Settings → Mods**, open an installed mod and choose **Mod settings**.
@@ -628,7 +650,7 @@ cars/race.ini = style:Race
 ```
 
 - Use a stable section ID after `settings.` with 1–48 letters (A–Z, a–z),
-  digits, hyphens or underscores. Reserve `requires` for content rules. Each mod can have up to 32 settings. Give each a
+  digits, hyphens or underscores. Reserve `requires` for content rules. Each mod can have up to 64 settings. Give each a
   `type` and a `default`. Optional `label` and `description` allow 80 and
   320 UTF-8 bytes respectively. Keep them on one line. Semicolons and hash
   signs start comments.
@@ -652,6 +674,8 @@ cars/race.ini = style:Race
   `liveries/`, `wheels/`, `textures/`, `replacements/` or `shaders/`.
   They cannot open new paths or run commands. Restart the game if the content
   was already loaded.
+- An optional `sound` binds a slider to a [sound effect](#sound-effect-volume).
+  Its value is a percentage from 0 to 100.
 - An optional `shader` names a parameter for the mod's shader passes. Switches
   supply 0 or 1, choices supply their zero-based index and sliders supply their
   number. Keep the option order aligned with the shader. The limit of 16
@@ -681,6 +705,34 @@ Priority, raw shader parameters, approval and other mods' values stay private.
 An option with a `shader` binding can feed both Lua and the shader.
 See [Shift Gauge](../engine/gt3r/examples/mods/shift_gauge) and the
 [Lua overlay guide](../engine/gt3r/docs/OVERLAYS.md).
+
+## Sound effect volume
+
+A mod can set a fixed gain or offer a slider in **Mod settings**. This example
+halves the exhaust level and lets the player adjust gear changes.
+
+```ini
+[sound_effects]
+exhaust = 0.5
+
+[settings.gears]
+type = slider
+label = Gear changes (%)
+sound = shift_change
+min = 0
+max = 100
+step = 1
+default = 100
+```
+
+Fixed gains range from 0 (silent) to 1 (original level). Sliders use 0 to 100.
+Use the exact effect name, or `engine`, `exhaust` or `wind` for the three
+vehicle sound banks. TT uses `on_skill_motorcycle` for tire squeal, `in_car_l` and `in_car_r` for wind around the rider,
+and `clash10` and `clash11` for scrapes.
+
+Each sound can have one slider per mod. It overrides a fixed gain for the
+same sound in that mod. The highest-priority enabled mod wins for each sound.
+The game's overall sound effects volume still applies.
 
 ## GameBanana mods
 
@@ -735,6 +787,23 @@ The game reads up to 16 parameters. The browser does not run setup scripts.
 
 ### Using RecompLauncher
 
+In Easy Setup, choose your ISO or CHD. The launcher passes it to the game on each
+start, overriding the last disc. Pick the US, European or Japanese image. The game
+keeps progress separate by region.
+
+Desktop backups and cloud saves cover the `tt` folder (including regional profiles), US
+replays, config.ini and US options in the default profile. Keep the default save
+folder for sync. A custom save folder outside the profile needs its own backup.
+
+Regular updates keep the same profile. When moving to a separate recomp, keep both
+installs until you verify your progress. RecompLauncher 0.95 Beta 3's **Switch
+Completely** can only transfer a single save location. This game uses several.
+
+In RecompLauncher 0.95 Beta 3 on desktop, install **GameBanana** under **Settings →
+Plugins → Get Plugins** to browse and update mods. Android only lists installed mods.
+If you enable automatic updates, let the launcher manage those mods and avoid
+installing the same submission in the game.
+
 RecompLauncher uses its folder loader and the same `{data}/mods` directory as
 the game in the selected profile. The launcher sets `RECOMPLAUNCHER_DATA`.
 With `RECOMPLAUNCHER=1` the launcher manages game updates and Browse Mods remains
@@ -762,7 +831,9 @@ before offering a shader for another game.
 
 For both installers use one top-level folder, for example
 `my_effect/mod.ini` and `my_effect/shaders/effect.glsl`. Keep the readme inside
-that folder. The launcher can strip one enclosing directory. The in-game importer
+that folder. The launcher finds the shallowest folder containing
+`mod.ini` or a supported content folder such as `shaders/`. Keep one mod per
+archive so the launcher can identify it unambiguously. The in-game importer
 also accepts supported manifestless layouts, and may derive the folder from the
 ZIP basename. Keep that basename stable. Use a separate ZIP per variant. Avoid
 executables, native plug-ins, links, absolute paths and external folder references.
