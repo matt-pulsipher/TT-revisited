@@ -1299,7 +1299,7 @@
          if (app.scripted()) { // (a scripted run's answer: GT4R_DIALOG)
              if (const char* path = SDL_getenv("GT4R_DIALOG")) use_save_folder(app, path);
              return;
-@@ -1227,26 +1198,13 @@
+@@ -1227,27 +1198,14 @@
 
      // --- Mods ---
 
@@ -1326,6 +1326,7 @@
 -        if (!m.liveries.empty()) add(count_text(m.liveries.size(), "livery", "liveries"));
 -        if (!m.wheels.empty()) add(count_text(m.wheels.size(), "wheel", "wheels"));
          if (m.texture_count() != 0) add(count_text(m.texture_count(), "texture", "textures"));
+         if (!m.sound_gains.empty()) add(count_text(m.sound_gains.size(), "sound", "sounds"));
          if (!m.shaders.empty()) add(count_text(m.shaders.size(), "shader pass", "shader passes"));
          return out.empty() ? "No supported files found" : out;
 @@ -1328,24 +1286,9 @@
@@ -1877,12 +1878,12 @@
      }
 
      static Binding button(const char* label, PadButton b, bool menu = false) {
-@@ -449,10 +469,16 @@
-     std::vector<Binding> bindings(const gt3r::InputManager& in) const {
-         const bool wheel = in.wheel_steering(player_);
-         std::vector<Binding> out{axis("Steer (an axis)", gt3r::InputSource::Half::Full), axis("Steer left", gt3r::InputSource::Half::Negative), axis("Steer right", gt3r::InputSource::Half::Positive),
--                                 button("Accelerate", PadButton::Cross), button("Brake", PadButton::Square), button("Handbrake", PadButton::Circle), button("Reverse", PadButton::Triangle)};
-+                                 button("Accelerate", PadButton::Cross), button("Brake", PadButton::Square), button("Rear brake", PadButton::Circle), button("Reverse", PadButton::Triangle)};
+@@ -462,10 +482,16 @@
+             out.push_back(button("Steer right (digital)", PadButton::Right));
+         }
+-        for (const Binding& b : {button("Accelerate", PadButton::Cross), button("Brake", PadButton::Square), button("Handbrake", PadButton::Circle), button("Reverse", PadButton::Triangle)})
++        for (const Binding& b : {button("Accelerate", PadButton::Cross), button("Brake", PadButton::Square), button("Rear brake", PadButton::Circle), button("Reverse", PadButton::Triangle)})
+             out.push_back(b);
          // The nitrous (player_controls.h kNitrousControl): the engine's extra control, on every device.
          Binding nitrous;
 -        nitrous.label = "Nitrous", nitrous.target = gt3r::extra_control(input::kNitrousControl);

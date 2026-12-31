@@ -1915,7 +1915,7 @@ class GameTest(GameHarness, unittest.TestCase):
     def test_landscape_bike_picker(self):
         # The first Cross opens Makers at the current bike's maker.
         # The second opens its bikes. Right changes only the preview paint.
-        self.run_game("bike_picker", "wait28,down,down,cross,wait24,cross,wait12,down,right,wait30,"
+        self.run_game("bike_picker", "wait28,down,down,down,cross,wait24,cross,wait12,down,right,wait30,"
                       "shot:host_finish,cross,wait20,shot:host_setup,start,wait180",
                       "TT ride tt_tsukuba ttsu0006 slots=4", "contact=0 paint=1",
                       screen="quickrace", trace_input=True)
@@ -1924,7 +1924,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertIn("paint = 1", saved)
         # One Back from Makers cancels. Reopen, preview a different bike,
         # then go back through Makers to setup without changing the ride.
-        self.run_game("bike_back", "wait28,down,down,cross,wait20,triangle,wait12,cross,wait20,"
+        self.run_game("bike_back", "wait28,down,down,down,cross,wait20,triangle,wait12,cross,wait20,"
                       "cross,wait12,up,triangle,wait12,triangle,wait20,start,wait180",
                       "TT ride tt_tsukuba ttsu0006 slots=4", "contact=0 paint=1",
                       screen="quickrace", trace_input=True)
@@ -1973,6 +1973,14 @@ function on_hud(f)
     assert(#grid == 4)
     if first then
         first = false
+        assert(f.car == nil and f.course_data and #f.course_data.line > 100)
+        assert(not f.course_data.pit and #f.course_data.sectors == 2)
+        assert(f.session.kind == "race" and f.session.sections == 3)
+        assert(f.session.targets == nil and not f.session.wrong_way)
+        assert(language == "en" and not sound.busy())
+        assert(sound.play("bell") and sound.busy())
+        sound.clear()
+        assert(not sound.busy())
         assert(grid[1].id == 2 and grid[1].driver == "Morgan" and grid[1].ballast_kg == 10)
         assert(grid[2].id == 3 and grid[2].driver == "Aki")
         assert(grid[3].id == 1 and grid[3].player and grid[3].position == 3)
@@ -1980,7 +1988,7 @@ function on_hud(f)
     end
 end
 """
-        self.approve_grid_check(script)
+        self.approve_grid_check(script, audio=True)
         chosen = self.run_game("sprint", "wait40,right,wait24,start,wait520",
                                "TT event Tsukuba Sprint: tt_tsukuba, 2 laps, 3 opponents",
                                "TT rules laps=2 standing=1", "Starting Lua overlay 'check_grid'",
@@ -1989,10 +1997,13 @@ end
         self.assertNotIn("Overlay check_grid stopped", chosen)
         self.assertFalse((self.data / "race-results.json").exists())
 
-    def approve_grid_check(self, script):
+    def approve_grid_check(self, script, audio=False):
         mod = self.data / "mods" / "check_grid"
         mod.mkdir()
         (mod / "mod.ini").write_text("[mod]\nname = Grid check\n[extension]\napi = 2\ntype = hud\n")
+        if audio:
+            with (mod / "mod.ini").open("a") as config:
+                config.write("[sounds]\nbell = bell.wav\n")
         (mod / "main.lua").write_bytes(script)
         digest = hashlib.sha256(b"hud2:00:" + hashlib.sha256(script).hexdigest().encode()).hexdigest()
         with (self.data / "config.ini").open("a") as config:
@@ -2112,7 +2123,7 @@ end
 
         choose("ttya0024", 2, "tt_laguna")
         # TMAX RM has four paints. Change from the third to the fourth.
-        self.run_game("paint", "wait60,down,down,down,right,wait30,shot:host_paint,start,wait175",
+        self.run_game("paint", "wait60,down,down,down,down,right,wait30,shot:host_paint,start,wait175",
                       "TT ride tt_laguna ttya0024 slots=4", "contact=0 paint=3", screen="quickrace",
                       trace_input=True)
         for screen, keys in (("race", "wait180"), ("eventcreator", "wait60,start,wait180")):
@@ -2255,8 +2266,28 @@ end
                       self.SUSPEND + "left,cross,wait55",
                       "TT ride tt_tsukuba ttsu0020 slots=4 hold=479", "TT suspended tt_tsukuba tick=278",
                       screen="eventcreator")
-        self.run_game("event_resumed", self.RESUME + "start,wait50",
-                      "TT resumed tt_tsukuba tick=278", screen="hub")
+        # Use one local track so a start jingle cannot satisfy the music check.
+        folder = self.data / "music"
+        folder.mkdir(exist_ok=True)
+        with wave.open(str(folder / "Resume.wav"), "wb") as song:
+            song.setparams((1, 2, 8000, 0, "NONE", "NONE"))
+            song.writeframes(bytes(80000))
+        with (self.data / "config.ini").open("a") as settings:
+            settings.write("\n[music]\nsource = yours\n")
+        log = self.run_game("event_resumed", self.RESUME + "start,wait50",
+                            "TT resumed tt_tsukuba tick=278", screen="hub", trace_sound=True)
+        resumed = log.split("TT resumed tt_tsukuba tick=278", 1)[1]
+        songs = [line for line in resumed.splitlines() if "Sound: song " in line]
+        self.assertEqual(len(songs), 1)
+        self.assertIn("Resume.wav", songs[0])
+        self.assertNotIn("not played", songs[0])
+        self.assertNotIn("Sound: count_s at", resumed)
+
+    def test_quick_race_start_type(self):
+        self.run_game("standing", "wait40,down,down,right,wait15,start,wait180",
+                      "TT rules laps=2 standing=1", screen="quickrace", trace_input=True)
+        self.run_game("rolling", "wait40,down,down,right,left,wait15,start,wait180",
+                      "TT rules laps=2 standing=0", screen="quickrace", trace_input=True)
 
     def test_quick_race_forms(self):
         # From Course, pass Laps, Bike, Transmission and Controls.
@@ -2298,7 +2329,7 @@ end
                       screen="eventcreator", trace_input=True)
         # Change laps and transmission in Quick Ride, then switch to
         # Semi-Pro in the shared editor. Only the last edit is global.
-        self.run_game("quick", "wait60,down,right,wait10,down,down,right,wait10,down,wait15,"
+        self.run_game("quick", "wait60,down,right,wait10,down,down,down,right,wait10,down,wait15,"
                       "shot:host_setup,cross,wait70," + TO_RIDING_MODE +
                       "left,wait24,shot:host_edit,triangle,wait58,shot:host_changed,start,wait188",
                       "TT rules laps=5 standing=0 strict=1 active=1",
