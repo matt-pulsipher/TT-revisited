@@ -1,13 +1,5 @@
 --- a/session.h
 +++ b/session.h
-@@ -22,6 +22,7 @@
- //   host: s.set_settings({...}); when s.all_ready(): s.load(); when s.all_loaded(): s.go(delay) (net/start_delay.h);
- //   race: s.send_state(snapshot) every tick, s.remote(id) for the others, s.send_finish(t, best).
-
-+#include "net/gamebanana_source.h"
- #include "net/protocol.h"
- #include "net/rendezvous.h"
- #include "net/socket.h"
 @@ -41,6 +42,9 @@
 
  namespace gt3r::net {
@@ -145,10 +137,10 @@
              if (!reject.empty()) {
                  Writer w;
                  w.u8_(u8(Msg::Reject));
-@@ -1369,7 +1391,7 @@ void Session::handle(Conn& c, ByteSpan msg, double arrived) {
-             put_u64(w, token_);
-             w.str(version_.to_string()); // older games ignore it
+@@ -1420,7 +1442,7 @@ void Session::handle(Conn& c, ByteSpan msg, double arrived) {
              send_reliable(c, w);
+             for (const auto& [pid, sources] : package_sources_)
+                 if (!sources.empty()) send_reliable(c, source_message(pid, sources));
 -            send_reliable(c, settings_msg());
 +            send_reliable(c, settings_msg(caps));
              for (const auto& [pid, info] : car_info_) send_car_info(&c, pid, info);

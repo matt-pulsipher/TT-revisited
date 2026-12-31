@@ -100,16 +100,17 @@
      backfire_fx_[0] = effect("backfire"), backfire_fx_[1] = effect("backfire2");
      // Only convert recordings for this grid. A sound shared across a pack is
 @@ -385,6 +387,7 @@
-     if (first && !second) backfire_fx_[1] = backfire_fx_[0];
-     if (second && !first) backfire_fx_[0] = backfire_fx_[1];
+         dest.program = 0;
+     }
      heartbeat_fx_ = effect("heartbeat");
 +    shift_fx_ = effect("shift_change");
      clash_fx_[0] = effect("clash"), clash_fx_[1] = effect("clash2"), clash_fx_[2] = effect("clash4");
      for (int n = 0; n < kWheelNotes; ++n) wheel_fx_[size_t(n)] = effect(wheel_note_name(n));
  }
-@@ -398,18 +401,11 @@
+@@ -398,19 +401,12 @@
  void CarSound::send(Loop& loop, const Effect& e, float level, const Placement& at, float pitch) {
      if (!effects_ || !e) return;
+     level *= e.gain;
      const float l = at.left * level, r = at.right * level;
 -    if (std::fabs(l) * 16383.0f < 1.0f && std::fabs(r) * 16383.0f < 1.0f) {
 -        if (loop.id) effects_->note_off(loop.id), loop.id = 0;
@@ -158,8 +159,8 @@
 +    report_.engine_gain = g_engine * gain(SoundChannel::Engine) * float(engine_level_) / 64.0f * car.bank_gain;
 +    report_.exhaust_gain = g_exhaust * gain(SoundChannel::Exhaust) * float(exhaust_level_) / 64.0f * car.bank_gain;
      report_.wind_gain = g_engine * gain(SoundChannel::Wind) * wind;
-     report_.wind_rpm = wind_rpm;
-     feed(engine_, car.rpm, report_.engine_gain, at_engine, doppler);
+     report_.engine_gain *= engine_gain_;
+     report_.exhaust_gain *= exhaust_gain_;
 @@ -539,13 +537,16 @@
 
      // The cabin's rush and nitrous, at the body.
@@ -407,9 +408,10 @@
  }
 
  RaceSound::Held RaceSound::held(const char* name) {
-@@ -171,23 +179,20 @@ RaceSound::Held RaceSound::held(const char* name) {
+@@ -171,26 +179,23 @@ RaceSound::Held RaceSound::held(const char* name) {
      const sound::EffectEntry* e = name ? library_->effects().find(name) : nullptr;
      if (!e || e->sequence) return h;
+     h.gain = library_->effect_gain(name);
      h.bank = library_->effect_bank(e->bank);
 -    h.program = h.bank && h.bank->program(e->index) ? e->index : -1;
 +    h.program = h.bank ? e->index : -1;
@@ -418,6 +420,8 @@
 
  void RaceSound::send(Held& h, float left, float right, float pitch) {
      if (!h.bank || h.program < 0) return;
+     left *= h.gain;
+     right *= h.gain;
 -    if (paused_ || (std::fabs(left) < kQuiet && std::fabs(right) < kQuiet)) {
 -        if (h.id) driver_.note_off(h.id), h.id = 0;
 -        return;

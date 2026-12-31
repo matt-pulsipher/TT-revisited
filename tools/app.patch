@@ -1299,7 +1299,7 @@
          if (app.scripted()) { // (a scripted run's answer: GT4R_DIALOG)
              if (const char* path = SDL_getenv("GT4R_DIALOG")) use_save_folder(app, path);
              return;
-@@ -1227,26 +1198,13 @@
+@@ -1227,27 +1198,14 @@
 
      // --- Mods ---
 
@@ -1326,6 +1326,7 @@
 -        if (!m.liveries.empty()) add(count_text(m.liveries.size(), "livery", "liveries"));
 -        if (!m.wheels.empty()) add(count_text(m.wheels.size(), "wheel", "wheels"));
          if (m.texture_count() != 0) add(count_text(m.texture_count(), "texture", "textures"));
+         if (!m.sound_gains.empty()) add(count_text(m.sound_gains.size(), "sound", "sounds"));
          if (!m.shaders.empty()) add(count_text(m.shaders.size(), "shader pass", "shader passes"));
          return out.empty() ? "No supported files found" : out;
 @@ -1328,24 +1286,9 @@
