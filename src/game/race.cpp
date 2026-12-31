@@ -840,7 +840,10 @@ class Race final:public TrackScreen {
                 tt::race::wheel_sounds(gt3r::rd32(rn,0x94),gt3r::rd32(rn,0x98)));
             const auto kind=tt::race::music_kind(offer,db->events);
             system->menu().stop_music();
-            mixer->begin_run(kind,int(opening.type),playback!=nullptr,offer.demo && !playback);
+            // A restored ride has already passed count(0). Start the race music
+            // immediately, as on a rolling start, without replaying the intro.
+            const auto cue=resumed_file?gt4r::race::StartType::Rolling:opening.type;
+            mixer->begin_run(kind,int(cue),playback!=nullptr,offer.demo && !playback);
             sound=std::move(mixer);
         } catch(const std::exception& ex) { LOG_WARN("Race audio: %s",ex.what()); }
     }
