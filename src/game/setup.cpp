@@ -52,6 +52,10 @@ class Setup final : public Screen {
     std::string error;
     std::vector<gt3r::PickerCourse> courses;
     std::vector<std::string> laps;
+    struct RidingForm { Form form; int height; };
+    std::vector<RidingForm> forms;
+    std::vector<std::string> form_names;
+    size_t form_index=0;
     std::vector<RideEvent> presets;
     size_t selection=0;
     tour::Championship cup;
@@ -133,6 +137,23 @@ class Setup final : public Screen {
             app.push(make_controls_screen(app,player,false,ControlsSection::Top,options));
         });
     }
+    void load_forms(App& app) {
+        if(custom || offer.mode!=Mode::Single)return;
+        auto add=[this](std::string name,Form form,int height) {
+            form_names.push_back(std::move(name));
+            forms.push_back({form,height});
+        };
+        add("Neutral",offer.gear.form,offer.gear.height);
+        add("Lean In / Lean Body",riding::form(riding::preset(0)),offer.gear.height);
+        add("Lean Out / Lean Bike",riding::form(riding::preset(2)),offer.gear.height);
+        add("Motard",riding::form(riding::preset(3)),offer.gear.height);
+        try {
+            if(const auto rider=tour::Saves(app.games_dir(),db->events).active_rider()) {
+                for(size_t i=0;i<rider->forms.size();++i)
+                    add(std::string("Saved form ")+char('A'+i),rider->forms[i],rider->height);
+            }
+        } catch(const std::exception& e) { LOG_WARN("Quick race riding forms: %s",e.what()); }
+    }
     void start(App& app) {
         if(complete())return reset_cup();
         error.clear();
@@ -141,6 +162,11 @@ class Setup final : public Screen {
         auto run=offer;
         race_options(run,*options->state());
         run.laps=offer.laps;
+        if(!forms.empty()) {
+            const auto& selected_form=forms.at(form_index);
+            run.gear.form=selected_form.form;
+            run.gear.height=selected_form.height;
+        }
         if(custom)run.arcade_penalty=0;
         if(const auto* p=preset()) {
             const auto& chosen=*event();
@@ -250,6 +276,8 @@ class Setup final : public Screen {
         }
         rows.choice("Transmission",{"Automatic","Manual"},offer.manual,[this](size_t i){offer.manual=i!=0;});
         controls(app,0);
+        if(!forms.empty())
+            rows.choice("Riding form",form_names,form_index,[this](size_t i){form_index=i;});
         if (offer.split()) {
             rows.heading("Player 2");
             const auto& second = db->bikes[db->bike(offer.second)];
@@ -284,6 +312,7 @@ public:
             offer.track="tt_tsukuba";
         for (int i=1;i<=99;++i) laps.push_back(std::to_string(i));
         if(offer.grid.empty()) grid();
+        load_forms(app);
         load_presets(app);
         rows.selected=1; // Course. Start still rides immediately.
         build(app);
