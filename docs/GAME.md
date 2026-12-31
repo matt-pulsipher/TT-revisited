@@ -153,6 +153,8 @@ These switches start off. Only turn them on if you trust the author. If the mod�
 permissions change, review it again. A pack’s bikes or events can stay enabled separately.
 Split screen keeps the original display. Online rides follow the host’s
 [race display rule](ONLINE.md#set-up-the-race).
+API 2 broadcast HUDs can read `f.course_data` for the road outline, split points and timed
+sections. TT supplies no pit lane or `f.car` table. Each script gets its own copy of the course.
 See the [shared overlay guide](../engine/gt3r/docs/OVERLAYS.md).
 
 ### Offline events

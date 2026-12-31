@@ -15,6 +15,8 @@ class Instruments {
     std::shared_ptr<const gt4r::race::StrobeMovie> pause_movie;
     std::unique_ptr<gt4r::race::StrobePlayer> pause;
     std::string pause_action;
+    std::shared_ptr<const gt3r::overlay::CourseSheet> overlay_course;
+    bool overlay_course_sampled=false;
     motion::SteeringDisplay steering;
 public:
     RaceHud& hud(){return *display;}

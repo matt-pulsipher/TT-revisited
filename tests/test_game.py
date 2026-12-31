@@ -1973,6 +1973,8 @@ function on_hud(f)
     assert(#grid == 4)
     if first then
         first = false
+        assert(f.car == nil and f.course_data and #f.course_data.line > 100)
+        assert(not f.course_data.pit and #f.course_data.sectors == 2)
         assert(grid[1].id == 2 and grid[1].driver == "Morgan" and grid[1].ballast_kg == 10)
         assert(grid[2].id == 3 and grid[2].driver == "Aki")
         assert(grid[3].id == 1 and grid[3].player and grid[3].position == 3)
