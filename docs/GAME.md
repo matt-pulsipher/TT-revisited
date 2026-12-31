@@ -54,7 +54,7 @@ covers ceremony choices, automatic backups and restoring another slot.
 | `--screen title` | The disc's title menu, skipping the startup and name entry |
 | `--screen career` | TT World with the current rider, or the title if none is loaded |
 | `--screen race` | Direct start with the launcher's last bike, paint and course. Defaults to Tsukuba. |
-| `--screen quickrace` | Quick race with selectable bike, course, transmission, laps and opponents |
+| `--screen quickrace` | Quick race with selectable bike, course, transmission, laps, rolling or standing start and opponents |
 | `--screen online` | [Online battle](ONLINE.md) with session codes, LAN discovery and direct connections |
 | `--host`, `--join CODE` | Create or join an online lobby using the configured relay. With the relay set to None, `--host` starts a LAN lobby. |
 | `--screen eventcreator` | Custom race with start type and contact penalty choices |

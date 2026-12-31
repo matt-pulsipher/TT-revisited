@@ -1915,7 +1915,7 @@ class GameTest(GameHarness, unittest.TestCase):
     def test_landscape_bike_picker(self):
         # The first Cross opens Makers at the current bike's maker.
         # The second opens its bikes. Right changes only the preview paint.
-        self.run_game("bike_picker", "wait28,down,down,cross,wait24,cross,wait12,down,right,wait30,"
+        self.run_game("bike_picker", "wait28,down,down,down,cross,wait24,cross,wait12,down,right,wait30,"
                       "shot:host_finish,cross,wait20,shot:host_setup,start,wait180",
                       "TT ride tt_tsukuba ttsu0006 slots=4", "contact=0 paint=1",
                       screen="quickrace", trace_input=True)
@@ -1924,7 +1924,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertIn("paint = 1", saved)
         # One Back from Makers cancels. Reopen, preview a different bike,
         # then go back through Makers to setup without changing the ride.
-        self.run_game("bike_back", "wait28,down,down,cross,wait20,triangle,wait12,cross,wait20,"
+        self.run_game("bike_back", "wait28,down,down,down,cross,wait20,triangle,wait12,cross,wait20,"
                       "cross,wait12,up,triangle,wait12,triangle,wait20,start,wait180",
                       "TT ride tt_tsukuba ttsu0006 slots=4", "contact=0 paint=1",
                       screen="quickrace", trace_input=True)
@@ -2103,7 +2103,7 @@ end
 
         choose("ttya0024", 2, "tt_laguna")
         # TMAX RM has four paints. Change from the third to the fourth.
-        self.run_game("paint", "wait60,down,down,down,right,wait30,shot:host_paint,start,wait175",
+        self.run_game("paint", "wait60,down,down,down,down,right,wait30,shot:host_paint,start,wait175",
                       "TT ride tt_laguna ttya0024 slots=4", "contact=0 paint=3", screen="quickrace",
                       trace_input=True)
         for screen, keys in (("race", "wait180"), ("eventcreator", "wait60,start,wait180")):
@@ -2249,6 +2249,12 @@ end
         self.run_game("event_resumed", self.RESUME + "start,wait50",
                       "TT resumed tt_tsukuba tick=278", screen="hub")
 
+    def test_quick_race_start_type(self):
+        self.run_game("standing", "wait40,down,down,right,wait15,start,wait180",
+                      "TT rules laps=2 standing=1", screen="quickrace", trace_input=True)
+        self.run_game("rolling", "wait40,down,down,right,left,wait15,start,wait180",
+                      "TT rules laps=2 standing=0", screen="quickrace", trace_input=True)
+
     def test_launcher_riding_options(self):
         options = self.data / "gt4r-options.txt"
         options.write_text('professional_control_1p = "PRO"\nactive_steering_1p = 1\n'
@@ -2261,7 +2267,7 @@ end
                       screen="eventcreator", trace_input=True)
         # Change laps and transmission in Quick Ride, then switch to
         # Semi-Pro in the shared editor. Only the last edit is global.
-        self.run_game("quick", "wait60,down,right,wait10,down,down,right,wait10,down,wait15,"
+        self.run_game("quick", "wait60,down,right,wait10,down,down,down,right,wait10,down,wait15,"
                       "shot:host_setup,cross,wait70," + TO_RIDING_MODE +
                       "left,wait24,shot:host_edit,triangle,wait58,shot:host_changed,start,wait188",
                       "TT rules laps=5 standing=0 strict=1 active=1",
