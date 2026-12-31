@@ -828,16 +828,9 @@ through its original installer before switching.
 
 ### Publishing a compatible ZIP
 
-Publish a **Mod** under [TT Revisited (game 26838)](https://gamebanana.com/games/26838).
-Choose a category, credit contributors and include screenshots, tested discs,
-requirements and a version. Keep the submission and folder stable across
-releases. Add release notes, describe each alternative file and wait for
-GameBanana's file analysis and antivirus scan to finish. Test each title separately
-before offering a shader for another game.
+See [Publish your mod](MODDING.md#publish-your-mod) for ZIP examples, categories and the upload form.
 
-For both installers use one top-level folder, for example
-`my_effect/mod.ini` and `my_effect/shaders/effect.glsl`. Keep the readme inside
-that folder. The launcher finds the shallowest folder containing
+The launcher finds the shallowest folder containing
 `mod.ini` or a supported content folder such as `shaders/`. Keep one mod per
 archive so the launcher can identify it unambiguously. The in-game importer
 also accepts supported manifestless layouts, and may derive the folder from the

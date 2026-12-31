@@ -3,11 +3,14 @@
 # TT Revisited
 
 [**Downloads**](https://github.com/matt-pulsipher/TT-revisited/releases) ·
-[Supported discs](#discs) · [Player guide](docs/GAME.md) · [Online battle](docs/ONLINE.md) ·
+[Supported discs](#discs) · [Player guide](docs/GAME.md) · [Publish your mod](docs/MODDING.md#publish-your-mod) · [Online battle](docs/ONLINE.md) ·
 [How it works](#how-it-works) · [Build from source](#building) · [Discord](https://discord.gg/BaxPA5DRA7)
 
 **Mods on GameBanana** · [TT Revisited](https://gamebanana.com/games/26838) ·
 [GT3 Revisited](https://gamebanana.com/games/26834) · [GT4 Revisited](https://gamebanana.com/games/26837)
+
+**Made a mod?** [Package it for TT Revisited](docs/MODDING.md#publish-your-mod) and
+[upload it to GameBanana](https://gamebanana.com/mods/add?gameid=26838) so players can find it in **Browse Mods**.
 
 TT Revisited is an open-source, native reimplementation of *Tourist Trophy*.
 Pick a bike for a quick race, work through License School or race online with up to five other riders.
