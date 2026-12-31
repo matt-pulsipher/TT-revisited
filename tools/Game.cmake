@@ -183,6 +183,9 @@ set(tt_bike_sources "${tt_root}/src/tt/bike_setup.cpp" "${tt_root}/src/tt/bike_e
 set_source_files_properties(${tt_bike_sources} PROPERTIES INCLUDE_DIRECTORIES "${tt_root}/src")
 list(APPEND tt_core "${tt_overlay}/gt4r/app/replay_script.cpp" ${tt_bike_sources})
 set_property(TARGET gt4r_engine PROPERTY SOURCES "${tt_core}")
+# Use TT's GameBanana catalog for both browser receipts and multiplayer ZIPs.
+set_source_files_properties("${CMAKE_SOURCE_DIR}/src/gt4r/net/gamebanana_package.cpp"
+    PROPERTIES INCLUDE_DIRECTORIES "${tt_overlay}")
 # TT adds course-specific gains to the shared lamp renderer. Publish
 # exactly this header to every engine client so the class layout agrees.
 file(MAKE_DIRECTORY "${tt_overlay}/lights/race")

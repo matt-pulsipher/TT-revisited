@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/screens.h"
+#include "overlay/sound_queue.h"
 #include "tt/race_session.h"
 #include "tt/bike_meter.h"
 #include "gt4r/app/race_hud.h"
@@ -17,6 +18,7 @@ class Instruments {
     std::string pause_action;
     motion::SteeringDisplay steering;
 public:
+    gt3r::overlay::SoundQueue overlay_sounds;
     RaceHud& hud(){return *display;}
     bool metric=false;
     void setup(const Ride&);

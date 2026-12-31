@@ -458,7 +458,15 @@
     "{data}/config.ini",
     "{data}/gt4r-options.txt"
   ],
-  "mods": {"loader":"folder","stores":{"gamebanana":26838}},
+  "retroachievements": true,
+  "mods": {
+    "loader": "folder",
+    "stores": { "gamebanana": 26838 },
+    "starts_with": [
+      "mod.ini", "files", "cars", "makers", "courses", "events",
+      "textures", "liveries", "wheels", "shaders", "replacements"
+    ]
+  },
   "folders": {
     "saves": [
       {

@@ -1975,6 +1975,10 @@ function on_hud(f)
         first = false
         assert(f.session.kind == "race" and f.session.sections == 3)
         assert(f.session.targets == nil and not f.session.wrong_way)
+        assert(language == "en" and not sound.busy())
+        assert(sound.play("bell") and sound.busy())
+        sound.clear()
+        assert(not sound.busy())
         assert(grid[1].id == 2 and grid[1].driver == "Morgan" and grid[1].ballast_kg == 10)
         assert(grid[2].id == 3 and grid[2].driver == "Aki")
         assert(grid[3].id == 1 and grid[3].player and grid[3].position == 3)
@@ -1982,7 +1986,7 @@ function on_hud(f)
     end
 end
 """
-        self.approve_grid_check(script)
+        self.approve_grid_check(script, audio=True)
         chosen = self.run_game("sprint", "wait40,right,wait24,start,wait520",
                                "TT event Tsukuba Sprint: tt_tsukuba, 2 laps, 3 opponents",
                                "TT rules laps=2 standing=1", "Starting Lua overlay 'check_grid'",
@@ -1991,10 +1995,13 @@ end
         self.assertNotIn("Overlay check_grid stopped", chosen)
         self.assertFalse((self.data / "race-results.json").exists())
 
-    def approve_grid_check(self, script):
+    def approve_grid_check(self, script, audio=False):
         mod = self.data / "mods" / "check_grid"
         mod.mkdir()
         (mod / "mod.ini").write_text("[mod]\nname = Grid check\n[extension]\napi = 2\ntype = hud\n")
+        if audio:
+            with (mod / "mod.ini").open("a") as config:
+                config.write("[sounds]\nbell = bell.wav\n")
         (mod / "main.lua").write_bytes(script)
         digest = hashlib.sha256(b"hud2:00:" + hashlib.sha256(script).hexdigest().encode()).hexdigest()
         with (self.data / "config.ini").open("a") as config:
@@ -2257,8 +2264,22 @@ end
                       self.SUSPEND + "left,cross,wait55",
                       "TT ride tt_tsukuba ttsu0020 slots=4 hold=479", "TT suspended tt_tsukuba tick=278",
                       screen="eventcreator")
-        self.run_game("event_resumed", self.RESUME + "start,wait50",
-                      "TT resumed tt_tsukuba tick=278", screen="hub")
+        # Use one local track so a start jingle cannot satisfy the music check.
+        folder = self.data / "music"
+        folder.mkdir(exist_ok=True)
+        with wave.open(str(folder / "Resume.wav"), "wb") as song:
+            song.setparams((1, 2, 8000, 0, "NONE", "NONE"))
+            song.writeframes(bytes(80000))
+        with (self.data / "config.ini").open("a") as settings:
+            settings.write("\n[music]\nsource = yours\n")
+        log = self.run_game("event_resumed", self.RESUME + "start,wait50",
+                            "TT resumed tt_tsukuba tick=278", screen="hub", trace_sound=True)
+        resumed = log.split("TT resumed tt_tsukuba tick=278", 1)[1]
+        songs = [line for line in resumed.splitlines() if "Sound: song " in line]
+        self.assertEqual(len(songs), 1)
+        self.assertIn("Resume.wav", songs[0])
+        self.assertNotIn("not played", songs[0])
+        self.assertNotIn("Sound: count_s at", resumed)
 
     def test_launcher_riding_options(self):
         options = self.data / "gt4r-options.txt"
