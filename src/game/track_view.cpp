@@ -129,6 +129,7 @@ void TrackView::lighting(render::DrawOptions& o,const ViewPose& pose,
     c.on_board=pose.on_board;
     c.wet_road=wet;
     c.night_course=night(o);
+    course.apply_road_sun(c);
     const auto& env=course.env();
     if(env.has_shadow && !c.night_course) {
         constexpr float rad=-.01745329252f;
