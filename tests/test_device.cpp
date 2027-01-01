@@ -257,6 +257,20 @@ void devices(const ctl::CarFeel& f) {
         update(input);
     };
     auto response=[&](int p){return tt::input::device_input(input,p,{},keys[p]);};
+    // Touch REAR is held independently of the pad and only belongs to P1.
+    auto rear=[&](int p){return tt::input::device_input(input,p,{},keys[p],true);};
+    a.press(SDL_GAMEPAD_BUTTON_DPAD_UP,true);
+    update(input);
+    for(int i=0;i<2;++i) {
+        const auto held=rear(0);
+        check(held.views==ctl::RaceInput::kBackView && held.frame.nitrous==(2|8),
+            "Touch REAR turns camera and rider while preserving weight shift");
+    }
+    const auto other=rear(1),released=response(0);
+    check(!other.views && !other.frame.nitrous,"Touch REAR leaves P2 alone");
+    check(!released.views && released.frame.nitrous==2,"Releasing REAR keeps weight shift");
+    a.press(SDL_GAMEPAD_BUTTON_DPAD_UP,false);
+    update(input);
     // Classic and Modern both feed the bike's signed 1/4096 steering
     // channel. A held direction must reach the same lock as the stick.
     for(int p=0;p<2;++p) {
