@@ -4,6 +4,7 @@
 #include "tt/bike_wheel.h"
 #include "tt/bike_view.h"
 #include "tt/bike_sparks.h"
+#include "tt/bike_particles.h"
 #include "tt/progress.h"
 #include "tt/rider_skin.h"
 #include "tt/rider_state.h"
@@ -76,6 +77,7 @@ public:
 
 struct BikeVisual {
     Motorcycle model;
+    std::vector<motion::ExhaustPort> exhaust_ports;
     std::vector<motion::SparkPoint> spark_points;
     bool separated=false,rider_visible=true;
     Human human;

@@ -122,6 +122,7 @@ void RiderPose::update(const motion::Machine& bike,const BikeRig& rig,const moti
     // solvers. Entering or leaving phase 4 takes effect on the next tick.
     const auto plane=road?stride::cast_down(*road,movement.origin,&history.hint)
                          :stride::Plane{posture::axis_y(),F{}};
+    history.ground=plane;
     const bool dirt=form.type==3;
     DirtFeet::Ground terrain{};
     bool extended[2]{},edge[2]{};

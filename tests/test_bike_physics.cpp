@@ -1,5 +1,7 @@
 // Synthetic kinematics, no disc required.
 #include "tt/bike_physics.h"
+#include "tt/bike_particles.h"
+#include "tt/rider_contacts.h"
 #include "tt/bike_parameters.h"
 #include "tt/bike_tire.h"
 #include "tt/bike_suspension.h"
@@ -573,6 +575,57 @@ void test_trip() {
     for(auto wear:forward.wear)near(wear.host(),0,"Condition guard");
 }
 
+void test_exhaust() {
+    using namespace gt3r;
+    using namespace tt::motion;
+    Bytes state(0x910),params(0x1168);
+    Input bike{{state},{params},{},{},{}};
+    params[0x30]=1;
+    write_le(params,0x20c,u16(10000));
+    write_le(params,0x20e,u16(1500));
+    write_le(params,0x1128,1.f);
+    state[0x540]=1;
+    write_le(state,0x7f4,1.f);
+    const ExhaustPort ports[]{
+        {{F(-.2f),F(.35f),F(.7f)},{F{},F{},F(1.f)}},
+        {{F(.2f),F(.35f),F(.7f)},{F{},F{},F(1.f)}}};
+    const tt::fall::Plane road{{F{},F(1.f),F{}},F{}};
+    Smoke smoke;
+    SmokeRules rules;
+    Vu0Random rng;
+    rng.init(particle_seed.host());
+    const auto initial=rng.r;
+    constexpr auto dt=F::raw(0x3c888888);
+    write_le(state,0x51a,u16(1500));
+    smoke.exhaust(rules,bike,{},road,123,false,rng,dt);
+    state[0x461]=1;
+    smoke.exhaust(rules,bike,ports,road,123,false,rng,dt);
+    state[0x461]=0;
+    if(smoke.count || rng.r!=initial)throw std::runtime_error("Inactive exhaust consumed smoke draws");
+
+    // US 3CB5E0 followed by 2E19A8, from closed-throttle idle through 122 km/h.
+    for(int t=0;t<=34;++t) {
+        write_le(state,0x51a,u16(1500+t%10*900));
+        write_le(state,0x4a8,t%7*.1666666f);
+        write_le(state,0x568,float(t));
+        write_le(state,0x588,.005f*t);
+        write_le(state,0x58c,.18f);
+        write_le(state,0x590,-.12f*t);
+        write_le(state,0x7f8,-.2f*t);
+        smoke.exhaust(rules,bike,ports,road,t+123,false,rng,dt);
+        smoke.update(rules,dt);
+        if(!t && (smoke.count!=1 || smoke.pool.at(smoke.head).strength.bits!=0x3cbafecb))
+            throw std::runtime_error("Idle exhaust");
+    }
+    const auto& puff=smoke.pool.at(smoke.head);
+    if(smoke.count!=4 || rng.r!=0x3ffe43e5 || !puff.exhaust() || puff.color!=0x666666 ||
+       puff.position.x.bits!=0x3f3c5da5 || puff.position.y.bits!=0x3fa19ce8 ||
+       puff.position.z.bits!=0xc0d79a3c || puff.size.bits!=0x3d4a4707 || puff.strength.bits!=0x3b4c31a0)
+        throw std::runtime_error("Moving exhaust");
+    for(int i=0;i<60;++i)smoke.update(rules,dt);
+    if(smoke.count)throw std::runtime_error("Exhaust failed to dissipate");
+}
+
 void test_motion() {
     using namespace gt3r;
     using namespace tt::motion;
@@ -820,6 +873,7 @@ int main() {
         test_input();
         test_timing();
         test_driver();
+        test_exhaust();
         test_motion();
         test_trip();
         test_powertrain();

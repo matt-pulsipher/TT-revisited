@@ -1,6 +1,10 @@
 #include "tt/bike_particles.h"
 
 #include "tt/bike_tire.h"
+#include "tt/rider_contacts.h"
+#include "gt4r/base/program_random.h"
+#include "gt4r/formats/model/car_model.h"
+#include "gt4r/race/posture_math.h"
 #include <algorithm>
 #include <cstring>
 
@@ -76,6 +80,78 @@ SmokeRules SmokeRules::read(ByteSpan env) {
     return rules;
 }
 
+// 5F2CF8 is independent of the course's six surface classes.
+const SmokeRules::Class SmokeRules::exhaust{
+    {F::raw(0x3f4ccccc),F::raw(0x3f4ccccc),F::raw(0x3f4ccccc)},
+    F::raw(0x3e4ccccc),F(.01f),F(2.5f),F::raw(0x3f666666),F(30.f),one,zero,one,one};
+
+std::vector<ExhaustPort> exhaust_ports(ByteSpan car) {
+    if(!gt4r::car::CarFile::is_car(car))throw gt3r::FormatError("Expected CAR4 for exhaust ports");
+    const Record r{car};
+    const size_t info=r.word(0x10),end=r.word(0x14);
+    if(info<0x40 || end>car.size() || info>end || end-info<0x40)
+        throw gt3r::FormatError("Invalid CAR4 exhaust header");
+    const u32 n=r.word(info+0x38),start=r.word(info+0x3c);
+    if(!n)return {};
+    if(start<info || start>end || n>(end-start)/24)throw gt3r::FormatError("Invalid CAR4 exhaust list");
+    std::vector<ExhaustPort> ports;
+    for(u32 i=0;i<n;++i) {
+        const auto a=start+24*i;
+        ports.push_back({{r(a),r(a+4),r(a+8)},{r(a+12),r(a+16),r(a+20)}});
+    }
+    return ports;
+}
+
+void Smoke::exhaust(const SmokeRules& rules,const Input& bike,std::span<const ExhaustPort> ports,
+                    const fall::Plane& ground,u32 seed,bool halves,gt3r::Vu0Random& rng,F dt) {
+    // 2FE5A0. Idle smoke continues with the throttle closed.
+    const auto s=bike.state,p=bike.params;
+    if(ports.empty() || p.byte(0x30)!=1 || s.byte(0x461))return;
+    const int rpm=s.half(0x51a),idle=gt3r::u16(p.half(0x20e)),limit=gt3r::u16(p.half(0x20c));
+    F throttle=s.byte(0x540)?s(0x4a8):zero;
+    if(rpm<2*idle && idle)
+        throttle=max(throttle,min(one,int_to_f(2*idle-rpm)/int_to_f(idle))*F::raw(0x3e4ccccc));
+    if(!limit)return;
+    const F load=min(one,max(zero,throttle*(int_to_f(rpm)/int_to_f(limit))))*p(0x1128);
+    if(load<F::raw(0x3c23d70a))return;
+
+    // 3CB5E0. Spread more, fainter puffs along the path between 40 and 80 km/h.
+    using namespace gt4r::race::posture;
+    const V3 v{s(0x564),s(0x56c),-s(0x568)},origin{s(0x7f0),s(0x7f4),s(0x7f8)};
+    const F speed2=dot(v,v),low=F::raw(0x4131c71c),floor=F::raw(0x3eb33333);
+    F scale=one;
+    if(speed2>F::raw(0x43f6e9df))scale=floor;
+    else if(speed2>F::raw(0x42f6e9df)) {
+        const F t=(sqrt(speed2)-low)/low;
+        scale=t*floor+(one-t);
+    }
+    const F gain=load*F(.5f)+F(.5f);
+    const int n=std::max(1,to_int((one/scale)*F(3.f)*(load+F::raw(0x3e2aaaaa))));
+    const auto turn=from_euler(s(0x588),s(0x590),-s(0x58c));
+    gt4r::ProgramRandom jitter{seed,true};
+    TyreRequest q{};
+    q.attr_a=one;
+    q.smoke_emit=scale*F::raw(0x3eaaaaaa)*gain;
+    const auto normal=ground.normal;
+    q.normal={normal.x,normal.y,normal.z};
+    q.plane_d=ground.d;
+    for(const auto& port:ports) {
+        const auto a=port.position,b=port.direction;
+        const auto pos=rotate(turn,{a.x,a.y,a.z})+origin-v*dt;
+        const auto jet=rotate(turn,{b.x,b.y,b.z})*F::raw(0x40b1c71c)*gain+v;
+        const gt3r::sim::exact::Vec3 velocity{jet.x,jet.y,jet.z};
+        for(int i=0;i<n;++i) {
+            auto at=pos;
+            if(i) {
+                const F offset=(one/int_to_f(n))*dt*int_to_f(i);
+                at=at-v*(offset+offset*(F::raw(jitter.next01_bits())-F(.5f))*F(.5f));
+            }
+            q.x=at.x;q.h=at.y;q.z=at.z;
+            spawn(rules,q,0,s.byte(0x460),halves,rng,&velocity,(dt+dt)*int_to_f(i)+F::raw(0x3d4ccccc));
+        }
+    }
+}
+
 Smoke::Smoke() {
     for(int i=0;i+1<int(pool.size());++i)pool[i].next=i+1;
 }
@@ -83,8 +159,13 @@ Smoke::Smoke() {
 bool Smoke::emit(const SmokeRules& rules,const TyreRequest& q,u8 rider,bool halves,gt3r::Vu0Random& rng) {
     // 34B8F8 -> 2E14B0, wheel path (no extra translation velocity).
     if(unsigned(q.surface)>=std::size(surface_kind))return false;
-    const auto kind=surface_kind[q.surface];
-    const auto& k=rules.kinds[kind];
+    const u8 kind=surface_kind[q.surface];
+    return spawn(rules,q,kind,rider,halves,rng,nullptr,rules.kinds[kind].size);
+}
+
+bool Smoke::spawn(const SmokeRules& rules,const TyreRequest& q,u8 kind,u8 rider,bool halves,
+                  gt3r::Vu0Random& rng,const gt3r::sim::exact::Vec3* velocity,F size) {
+    const auto& k=velocity?SmokeRules::exhaust:rules.kinds[kind];
     if(k.opacity<F::raw(0x3c23d70a) || q.smoke_emit<=F::raw(0x3a83126e))return false;
     int index=free;
     if(index>=0) {
@@ -106,13 +187,17 @@ bool Smoke::emit(const SmokeRules& rules,const TyreRequest& q,u8 rider,bool halv
     const auto draw=[&](){return vu0_random(rng);};
     const int variant=std::min(7,to_int(draw()*F(8.f)));
     p.shape=u8(variant|((q.wheel&1)<<5)|((index&3)<<6));
+    if(velocity) {
+        p.shape|=0x10;
+        p.velocity=*velocity;
+    }
     p.kind=kind;
     p.rider=rider&7;
     F shade=q.attr_a*(one-rules.shade)+rules.shade;
     if(halves)shade=shade*rules.split_scale;
     p.color=colour(k.color,shade);
     p.strength=q.smoke_emit*F::raw(intensity[variant]);
-    p.size=k.size*p.strength;
+    p.size=size*p.strength;
     const F fifth=F::raw(0x3e4ccccc);
     p.vy=k.rise*((draw()-fifth)*F::raw(0x3e999999)+one);
     p.angle=draw()*F(360.f);
@@ -134,7 +219,7 @@ void Smoke::update(const SmokeRules& rules,F dt) {
     while(*link>=0) {
         const int i=*link;
         auto& p=pool[i];
-        const auto& k=rules.kinds[p.kind];
+        const auto& k=p.exhaust()?SmokeRules::exhaust:rules.kinds[p.kind];
         const F spin=(p.shape&32)?k.spin:-k.spin;
         p.angle=p.angle+spin*(F::raw(rotation[p.shape&7])/max(p.size,one))*dt;
         p.size=p.size+k.growth*dt*(int_to_f(p.growth)*F::raw(0x3c000000));
@@ -143,7 +228,17 @@ void Smoke::update(const SmokeRules& rules,F dt) {
         p.position.y=p.position.y+p.vy*dt;
         if(F(360.f)<p.angle)p.angle=p.angle-F(360.f);
         if(p.angle<zero)p.angle=p.angle+F(360.f);
-        if(p.strength<=zero || p.position.y+p.size*F::raw(0x3f9a8279)<p.ground) {
+        // 2E1B80. Moving puffs have drag and skip the plane retirement test.
+        if(p.exhaust() && p.strength>zero) {
+            const auto drift=[dt](F& x,F& speed) {
+                speed=speed+(-speed*F(8.f))*dt;
+                x=x+speed*dt;
+            };
+            drift(p.position.x,p.velocity.x);
+            drift(p.position.y,p.velocity.y);
+            drift(p.position.z,p.velocity.z);
+        }
+        if(p.strength<=zero || (!p.exhaust() && p.position.y+p.size*F::raw(0x3f9a8279)<p.ground)) {
             *link=p.next;
             p.next=free;
             free=i;

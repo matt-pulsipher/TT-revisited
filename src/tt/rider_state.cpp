@@ -31,6 +31,7 @@ F RiderState::signed_speed(V3 angles,V3 velocity,F speed) {
 // rolling start the machine will have moved by the time 3B0F80 runs.
 void RiderState::place(const motion::Machine& bike,const BikeRig& rig,
                        const Skeleton& rest,const motion::Field* field) {
+    exhaust.reset();
     riding.clear();
     detached={};
     motion={};
@@ -104,6 +105,7 @@ void RiderState::advance(const motion::Machine& bike,const BikeRig& rig,
     const V3 position{state(0x7f0),state(0x7f4),state(0x7f8)};
     const V3 angles{state(0x588),state(0x590),-state(0x58c)};
     const unsigned count=field?unsigned(field->bikes.size()):1;
+    exhaust.reset();
     const bool falling=field && state.half(0x69e)>0; // 2FE598 -> 3B1AD0
     // The forced fit at 345740 precedes the first 3B0F80 update.
     // A placed frame must not consume a tick of springs or random draws.
@@ -133,7 +135,10 @@ void RiderState::advance(const motion::Machine& bike,const BikeRig& rig,
         fall::remember(motion);
         fall::seated_motion(motion,{angles,position,
             {record.at(0xcc),record.at(0xd0),record.at(0xd4)},base,reset});
-        if(!riding.passenger)seed=draw(seed); // 3B1A1C
+        if(!riding.passenger) {
+            seed=draw(seed); // 3B1A1C, before 3B2844 refreshes the ground plane
+            exhaust=ExhaustFrame{seed,riding.history.ground};
+        }
         riding.update(bike,rig,field,motion,base,velocity,speed,seed,reset,driver_shift);
         if(full_solve(state.byte(0x460),count,buffer,reset,reduced)) {
             seated=rest;

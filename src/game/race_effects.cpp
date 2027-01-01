@@ -30,7 +30,10 @@ void RaceEffects::load(render::GpuContext& gpu,const CourseScene& scene,bool spl
     clouds={};
     for(int i=0;i<(split?2:1);++i) {
         auto draw=std::make_unique<SmokeDraw>();
-        if(draw->load(gpu,env,smoke,{gt4r::course::smoke_blend(env)}))clouds[i]=std::move(draw);
+        if(draw->load(gpu,env,smoke,{gt4r::course::smoke_blend(env)})) {
+            draw->exhaust_opacity(motion::SmokeRules::exhaust.opacity.host());
+            clouds[i]=std::move(draw);
+        }
     }
 }
 void RaceEffects::reset() {
@@ -111,6 +114,14 @@ void RaceEffects::step(const tt::race::Session& session,std::span<const std::uni
             if(q.ground_flags&0x20)state.pool.leaf(q,effects.velocity,state.random);
         }
     }
+    constexpr auto dt=gt3r::ee::F::raw(0x3c888888);
+    for(size_t i=0;i<riders.size();++i) {
+        const auto& ports=riders[i]->exhaust_ports;
+        if(ports.empty())continue;
+        const auto& frame=session.pose(i).exhaust;
+        if(frame)state.smoke.exhaust(rules,session.field.bikes[i].input(),ports,frame->ground,
+                                     frame->seed,halves,state.random,dt);
+    }
     // RacePS2Base::vf75 plays each entry (2CF2BC) immediately before
     // updating its contact depths (2CF2E8). Keep that one-step delay
     // through a silent preview, seek and replay keyframe restore.
@@ -126,7 +137,6 @@ void RaceEffects::step(const tt::race::Session& session,std::span<const std::uni
     for(const auto& b:bursts)
         state.pool.burst(b.position,b.velocity,b.normal,b.plane,b.count,state.random);
     // vf74 resumes at 2CEE90 after vf75.
-    constexpr auto dt=gt3r::ee::F::raw(0x3c888888);
     if(spraying)spray.end_step(dt.host());
     state.smoke.update(rules,dt);
     state.pool.update(dt,state.random);
@@ -179,6 +189,7 @@ void RaceEffects::add(Items& items,int view,const ViewPose& pose,float aspect,co
     if(!draw || !state.smoke.count)return;
     auto& particles=draw->particles();
     for(auto& p:particles)p.live=false;
+    unsigned exhaust=0;
     for(int i=state.smoke.head;i>=0;i=state.smoke.pool[i].next) {
         const auto& in=state.smoke.pool[i];
         // Keep the original random draws and pool even on a dirt
@@ -187,7 +198,8 @@ void RaceEffects::add(Items& items,int view,const ViewPose& pose,float aspect,co
         auto& p=particles.at(i);
         p.live=true;
         p.k=in.shape&7;
-        p.cls=in.kind;
+        exhaust+=in.exhaust();
+        p.cls=in.exhaust()?SmokeDraw::exhaust_class:in.kind;
         p.right=in.shape&32;
         p.strength=in.strength.host();
         p.weight=in.weight.host();
@@ -214,7 +226,7 @@ void RaceEffects::add(Items& items,int view,const ViewPose& pose,float aspect,co
         options.offscreen_particles=4;
         options.offscreen_far=draw->farthest(pose.eye);
     }
-    if(trace_effects())LOG_INFO("TT smoke drawn view=%d items=%zu offscreen=%d",view,items.size()-first,
-                               options.offscreen_particles);
+    if(trace_effects())LOG_INFO("TT smoke drawn view=%d items=%zu offscreen=%d exhaust=%u",
+                               view,items.size()-first,options.offscreen_particles,exhaust);
 }
 } // namespace tt::game
