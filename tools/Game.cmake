@@ -1,9 +1,6 @@
 # GT4R has already declared its engine, the GT3R UI sources and fonts.
 # Use its app shell with a small, explicit overlay. Never patch a submodule.
 
-# The pinned GT4 predates the shared deterministic course PNG encoder.
-target_link_libraries(gt3r_engine PRIVATE gt3r_course_deflate)
-
 if(TTR_CCACHE)
     # ccache's default checks cannot reuse these upstream precompiled headers.
     foreach(target SDL3-static SDL3-shared)

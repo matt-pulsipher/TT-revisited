@@ -1023,7 +1023,7 @@ class GameTest(GameHarness, unittest.TestCase):
         # should replace the player's choices or the other test's results.
         config = self.data / "config.ini"
         config.write_text("[video]\nmsaa = 1\nrender_scale = 0.75\ndynamic_resolution = off\n"
-                          "car_detail = original\ncar_reflections = off\n[ride]\ncourse = tt_laguna\n")
+                          "car_detail = original\ncar_reflections = off\nsmoke_picture = smaller\n[ride]\ncourse = tt_laguna\n")
         before = config.read_bytes()
         env = dict(os.environ, TTR_DATA_DIR=str(self.data), GT4R_WINDOW="960x540", GT4R_DEVICE_TEST_RT="0")
         current = self.data / "device_test_current.ini"
@@ -1052,6 +1052,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.assertEqual(measured.getint("values", "msaa"), 1)
         self.assertEqual(measured.get("values", "car_detail"), "original")
         self.assertFalse(measured.getboolean("values", "car_reflections"))
+        self.assertEqual(measured.get("values", "smoke_picture"), "smaller")
         snapshot = current.read_bytes()
         suggested = measure(recommend, "recommend")
         self.assertTrue(suggested.getboolean("device_test", "dynamic_resolution"))

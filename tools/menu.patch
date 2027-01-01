@@ -757,7 +757,7 @@
  #include "formats/gs_memory.h"
  #include "formats/tex1.h"
  #include "gt4r/menu/faces_car.h"
-@@ -535,8 +538,11 @@
+@@ -535,8 +538,11 @@ float lb_target(const LiveWidget& w) {
      const int focus = list_focus_index(w);
      if (focus < 0) return 0.0f;
      const float extent = lb_extent(w), total = lb_total(w), align = lb_num(w, "alignment", 0.5f);
@@ -770,7 +770,7 @@
      if (0.0f < at) at = 0.0f;
      if (at + total < extent) at = extent - total;
      return at;
-@@ -608,6 +614,8 @@
+@@ -608,6 +614,8 @@ float lb_ease(float now, float to, float ratio) {
 
  // One picture (mListBox slot 70, 0x2B29C0) and its drawing (slot 93, 0x2B3848 / 0x2B3670).
  void arrange_list(Runtime& rt, LiveWidget& list, bool) {
@@ -779,7 +779,7 @@
      if (list.list_redraw) {
          for (int i = list.list_first; i <= list.list_last && i < list_count(list); ++i)
              if (i >= 0) list.list_items[size_t(i)].visible = false;
-@@ -621,7 +629,8 @@
+@@ -621,7 +629,8 @@ void arrange_list(Runtime& rt, LiveWidget& list, bool) {
      // from a box away).
      {
          const float at = list.scroll, d = at - target;
@@ -789,7 +789,7 @@
          } else if (extent < d) list.scroll = target + extent;
          else if (d < -extent) list.scroll = target - extent;
          else list.scroll = lb_ease(at, target, lb_num(list, "interpolate_ratio", 0.2f));
-@@ -655,7 +664,7 @@
+@@ -655,7 +664,7 @@ void arrange_list(Runtime& rt, LiveWidget& list, bool) {
      const float magnify = lb_num(list, "magnify_ratio", 1.0f), ratio = lb_num(list, "interpolate_ratio", 0.2f);
      const float hj = lb_num(list, "h_justify", 0.0f), vj = lb_num(list, "v_justify", 0.0f), spacing = list.data.number("spacing");
      float along = list.scroll + float(first) * pitch;
@@ -798,7 +798,7 @@
      for (int i = first; i <= last; ++i) {
          ListItem& item = list.list_items[size_t(i)];
          float tw = list.item_w, th = list.item_h;
-@@ -675,12 +684,12 @@
+@@ -675,12 +684,12 @@ void arrange_list(Runtime& rt, LiveWidget& list, bool) {
      for (int i = std::max(list.list_was_first, 0); i <= list.list_was_last && i < n; ++i)
          if ((i < first || i > last) && list.list_items[size_t(i)].visible) {
              list.list_items[size_t(i)].visible = false, list.list_items[size_t(i)].update = 0;
@@ -813,7 +813,7 @@
          }
      // A row's update countdown (setItemUpdate): reaching 0 tells update_callback.
      for (int i = first; i <= last; ++i) {
-@@ -692,7 +701,13 @@
+@@ -692,7 +701,13 @@ void arrange_list(Runtime& rt, LiveWidget& list, bool) {
      // (0x28EA70) so higher-priority script events (like start_page at 0) run first and removing
      // the list purges stale callbacks.
      auto queue = [&](const char* name, std::vector<Value> args, int priority) {
@@ -828,7 +828,7 @@
          if (fn.p && fn.p->callable()) rt.queue_function(fn, std::move(args), list.path() + "::" + name, priority, list.self());
      };
      if (!changed.empty()) queue("visible_callback", {rt.context(), Value::array(std::move(changed))}, 10);
-@@ -786,11 +801,16 @@
+@@ -786,11 +801,16 @@ bool scroll_window_target(LiveWidget& window, const LiveWidget& inside, float& x
  // hall's event descriptions in the shared Common::ToolTip) does not stay. A removed tip is not
  // the page's and keeps its text; so does a tip whose `lock` a script set (+0x108, read by both of
  // the tip's setters 0x249B70 and 0x249EE8: the garage's car description).
@@ -850,7 +850,7 @@
  }
 
  void widget_focus_entered(Runtime& rt, LiveWidget& w) {
-@@ -839,9 +859,25 @@
+@@ -849,9 +869,25 @@ void select_box_layout(LiveWidget& box, bool warp) {
          else box.scroll += d;
      }
      box.scroll_target = target;
@@ -867,7 +867,7 @@
 +            const float size = warp ? goal : lb_ease(before, goal, 0.2f);
 +            row.set_property("w", Value::number(size));
 +            row.set_property("h", Value::number(size));
-+            row.set_property("x", Value::number(box.scroll + pitch * float(i) + (chosen - size) * 0.5f));
++            row.set_property("x", Value::number(box.scroll + (item + spacing) * float(i) + (chosen - size) * 0.5f));
 +            row.set_property("y", Value::number(g->h - size - border));
 +            // A key can change the index after this frame's packing pass.
 +            if (size != before) faces_follow(row);
@@ -875,8 +875,8 @@
 +        }
          const float scale = i == index ? magnify : 1.0f;
          row.set_property("w", Value::number(box.item_w * scale));
-         row.set_property("h", Value::number(box.item_h * scale));
-@@ -1105,6 +1141,30 @@
+         const float h = height(row) * scale;
+@@ -1112,6 +1148,30 @@ bool list_key_after(Runtime& rt, LiveWidget& w, Key k) {
  }
 
  bool widget_key(Runtime& rt, LiveWidget& w, Key k) {
@@ -907,7 +907,7 @@
      // A select box moves its index with the keys along it (the program's 0x2DAD18): moved, the
      // key is dealt with; at an end the script hears onValueDisabled and the key goes on.
      if (is_select_box(w)) {
-@@ -1184,11 +1244,21 @@
+@@ -1187,11 +1247,21 @@ bool scroll_fractions(const LiveWidget& list, float& start, float& part) {
  // A scroll box's `pinch` (0x2CFBE0): along the list beside it, at the list's own start plus the
  // shown part's start of its length, the shown part of it long.
  void place_scroll_box_pinch(LiveWidget& box, const LiveWidget& list) {
@@ -930,7 +930,7 @@
      const bool vertical = list.data.number("direction") != 0;
      pinch->set_property(vertical ? "y" : "x", Value::number(vertical ? g->y + start * g->h : g->x + start * g->w));
      pinch->set_property(vertical ? "h" : "w", Value::number(part * (vertical ? g->h : g->w)));
-@@ -1301,6 +1371,19 @@
+@@ -1304,6 +1374,19 @@ static void step_progress_face(LiveWidget& w) {
 
  void step_widgets(Runtime& rt, LiveWidget& w) {
      if (!condition_holds(w)) return; // not updated, nor what is in it (widget_updated)
@@ -950,7 +950,7 @@
      if (is_select_box(w)) select_box_layout(w, false);
      if (w.is("SliderBar") || w.is("ScaleBar")) arrange_slider(w);
      if (w.is("OptionMenu")) step_option_menu(w);
-@@ -1394,6 +1477,22 @@
+@@ -1397,6 +1480,22 @@ std::shared_ptr<CarModelObject> car_model_of(Runtime* r, const W& w) {
          if (auto cell = std::dynamic_pointer_cast<script::Variable>(it->second))
              if (auto m = cell->value.as<CarModelObject>()) return m;
      const std::shared_ptr<CarModelObject> model = make_car_model_object([r] { return r->motion_frame(); });
@@ -973,7 +973,7 @@
      w->extras["car_model"] = std::make_shared<script::Variable>(object_value(model));
      return model;
  }
-@@ -1433,7 +1532,7 @@
+@@ -1436,7 +1535,7 @@ std::optional<std::pair<float, float>> picture_size(Runtime* r, LiveWidget& w) {
          }
          return std::nullopt;
      }
@@ -982,7 +982,7 @@
          return std::pair{float(image->layout_width()), float(image->layout_height())};
      if (const std::shared_ptr<GameNatives> n = path.find("crs_") != std::string::npos || path.find("course/img_") != std::string::npos ? natives_of(*r) : nullptr)
          if (Database& d = n->db(); d.db) // (a mod course's)
-@@ -1447,6 +1546,14 @@
+@@ -1450,6 +1549,14 @@ std::shared_ptr<script::Reference> widget_class_member(Runtime& rt, const W& w,
      auto fn = [&](script::NativeFunction f) { return constant(Vm::native(n, std::move(f))); };
      auto nothing = [&] { return fn([](Vm&, const Value&, Args) { return Value{}; }); };
      const std::string& type = w->data.type;
@@ -997,7 +997,7 @@
      // The photo mode's (photo_natives.cpp).
      if (type == "PhotoMapWindow" || type == "PhotoRenderFace")
          if (auto m = photo_member(rt, w, n)) return m;
-@@ -1498,6 +1605,15 @@
+@@ -1501,6 +1608,15 @@ std::shared_ptr<script::Reference> widget_class_member(Runtime& rt, const W& w,
      }
 
      if (type == "SelectBox" || type == "SelectBar") {
@@ -1013,7 +1013,7 @@
          // incIndex(n) / decIndex(n): n rows on (1 without an argument), kept at the ends as a key's step (a dealer's R1 and L1
          // move its list ten cars).
          auto move = [r, w](int sign) {
-@@ -1512,6 +1628,15 @@
+@@ -1515,6 +1631,15 @@ std::shared_ptr<script::Reference> widget_class_member(Runtime& rt, const W& w,
          if (n == "moveIndex")
              return fn([r, w](Vm&, const Value&, Args a) {
                  widget_set_index(*r, *w, arg_int(a, a.size() > 1 ? 1 : 0), true);
@@ -1029,7 +1029,7 @@
                  return Value{};
              });
          if (n == "getFocusedWidget")
-@@ -1726,6 +1851,7 @@
+@@ -1729,6 +1854,7 @@ std::shared_ptr<script::Reference> widget_class_member(Runtime& rt, const W& w,
              return fn([w](Vm&, const Value&, Args a) {
                  const int count = std::max(arg_int(a, a.size() > 1 ? 1 : 0), 0);
                  if (count == list_count(*w)) return Value{};
@@ -1037,7 +1037,7 @@
                  w->list_items.resize(size_t(count));
                  lb_set_focus(*w, list_focus_index(*w));
                  w->list_redraw = true;
-@@ -1777,6 +1903,15 @@
+@@ -1780,6 +1906,15 @@ std::shared_ptr<script::Reference> widget_class_member(Runtime& rt, const W& w,
              const int i = arg_int(a, 0, -1);
              return i >= 0 && i < list_count(*w) ? &w->list_items[size_t(i)] : nullptr;
          };
@@ -1053,7 +1053,7 @@
          if (n == "getItemVisible") return fn([row_of](Vm&, const Value&, Args a) { const ListItem* it = row_of(a); return Value::integer(it && it->visible); });
          if (n == "setItemVisible") return fn([row_of](Vm&, const Value&, Args a) { if (ListItem* it = row_of(a)) it->visible = arg_int(a, 1, 1) != 0; return Value{}; });
          if (n == "getItemUpdate") return fn([row_of](Vm&, const Value&, Args a) { const ListItem* it = row_of(a); return Value::integer(it ? it->update : 0); });
-@@ -1807,6 +1942,13 @@
+@@ -1810,6 +1945,13 @@ std::shared_ptr<script::Reference> widget_class_member(Runtime& rt, const W& w,
      }
 
      if (type == "ScrollWindow" || type == "ScrollBox") {
@@ -1067,7 +1067,7 @@
          if (n == "updateGeometry")
              return fn([w](Vm&, const Value&, Args) {
                  // A scroll window's space is what its children cover with its own start (0x2D2BF8,
-@@ -1886,11 +2028,15 @@
+@@ -1889,11 +2031,15 @@ std::shared_ptr<script::Reference> widget_class_member(Runtime& rt, const W& w,
              a->write = [w](const Value& v) {
                  const std::string path = v.to_string();
                  const size_t at = path.rfind("::");
@@ -1085,7 +1085,7 @@
              auto a = std::make_shared<Accessor>();
              a->read = [w, r] {
                  if (const std::string v = w->data.text("value"); !v.empty()) return Value::string(v);
-@@ -1902,7 +2048,7 @@
+@@ -1905,7 +2051,7 @@ std::shared_ptr<script::Reference> widget_class_member(Runtime& rt, const W& w,
                  const std::string where = w->data.has("key_page") ? w->data.text("key_page") : page ? page->name : std::string();
                  return Value::string(p ? p->translate(where, key) : key);
              };
@@ -1094,7 +1094,7 @@
              return a;
          }
          if (n == "getTextSize")
-@@ -1943,22 +2089,19 @@
+@@ -1946,22 +2092,19 @@ std::shared_ptr<script::Reference> widget_class_member(Runtime& rt, const W& w,
              };
              return a;
          }
@@ -1125,7 +1125,7 @@
      }
 
      // A progress bar's `progress`: the MProgress it shows (no layout property).
-@@ -2029,6 +2172,13 @@
+@@ -2034,6 +2177,13 @@ std::shared_ptr<script::Reference> widget_class_member(Runtime& rt, const W& w,
                  if (!a.empty()) set_chip_words(*w, a[0]);
                  return Value{};
              });
@@ -1139,7 +1139,7 @@
          if (type == "CarFace" && n == "loadModelOptionMotion")
              return fn([r, w](Vm&, const Value&, Args a) {
                  w->set_property("option_motion", a.empty() ? Value::string({}) : a[0]);
-@@ -2162,6 +2312,12 @@
+@@ -2167,6 +2317,12 @@ std::shared_ptr<script::Reference> widget_class_member(Runtime& rt, const W& w,
          if (n == "getColor") return nothing();
      }
      if (type == "SlideShowFace") {
@@ -1152,7 +1152,7 @@
          // doPlay(), doStop(), isPlaying() (the state at +0xAC): the photos are the drawing's
          // (app/menu_slides.h); `shuffle` and `demo` are plain attributes.
          if (n == "doPlay" || n == "doStop")
-@@ -2232,6 +2388,8 @@
+@@ -2237,6 +2393,8 @@ std::shared_ptr<script::Reference> widget_class_member(Runtime& rt, const W& w,
                  return Value{};
              });
      }
@@ -2071,7 +2071,7 @@
  #include "gt4r/menu/faces_car.h"
  #include "gt4r/menu/stand_ins.h"
  #include "gt4r/photo/film.h"
-@@ -87,9 +90,21 @@ std::string SoundCall::text() const {
+@@ -90,10 +93,22 @@ std::string SoundCall::text() const {
  // The world
  // ---------------------------------------------------------------------------------------------
 
@@ -2093,7 +2093,8 @@
 +    }
      vm_ = std::make_unique<Vm>([this](const std::string& name) -> std::optional<Bytes> {
          std::string path = name;
-@@ -129,6 +135,7 @@ Runtime::~Runtime() {
+         while (!path.empty() && path[0] == '/') path.erase(0, 1);
+@@ -132,6 +147,7 @@ Runtime::~Runtime() {
      running_.clear();
      events_.clear();
      watchers_.clear();
@@ -2101,7 +2102,7 @@
      pages_.clear();
      render_context_ = {}, update_context_ = {};
      // (A diagnostic: GT4R_STUB_LOG=<file> gets each runtime's stand-ins, "count<tab>name" a line, appended.)
-@@ -219,7 +226,7 @@ void Runtime::install_natives() {
+@@ -222,7 +238,7 @@ void Runtime::install_natives() {
              return object_value(e);
          }));
          // The named colors' table, filled by the online public test's script/MenuClassDefine where the program has one.
@@ -2110,7 +2111,7 @@
          // The manager the widget classes are registered with (script/MenuClassDefine).
          into.define("MManager", Vm::native("MManager", [r](Vm&, const Value&, Args) {
              auto m = std::make_shared<Object>("MManager");
-@@ -264,6 +271,15 @@ void Runtime::install_natives() {
+@@ -267,6 +283,15 @@ void Runtime::install_natives() {
          install_logger_natives(*this, into);
          into.stubbed = true; // any other name of the program's is a stand-in
      });
@@ -2126,7 +2127,7 @@
      // Math (0x4ECD68 on the online public test): four functions of a number in radians.
      {
          auto math = std::make_shared<script::Module>();
-@@ -284,6 +300,7 @@ void Runtime::install_natives() {
+@@ -287,6 +312,7 @@ void Runtime::install_natives() {
      // One object stands for both here: Prologue's scripts, written before the two were told
      // apart, open their pages and set the transition on the context onLoad is given.
      auto render = std::make_shared<Object>("MRenderContext");
@@ -2134,7 +2135,7 @@
      const std::shared_ptr<Object> update = render;
      update_context_ = object_value(update);
      render_context_ = object_value(render);
-@@ -331,6 +348,9 @@ void Runtime::install_natives() {
+@@ -334,6 +360,9 @@ void Runtime::install_natives() {
          return Value::integer(found);
      };
      update->method("existGpbBinary", exists_fn);
@@ -2144,7 +2145,7 @@
      update->method("getStartPage", [](Vm&, const Value&, Args) { return Value{}; });
      auto translate_fn = [this](Vm&, const Value&, Args a) {
          // (the page's module, key) or (a module, a page of the text, key)
-@@ -459,6 +479,9 @@ void Runtime::install_natives() {
+@@ -459,6 +488,9 @@ void Runtime::install_natives() {
      render->set("follow_mode", Value::integer(0));
      render->set("grab_widget", Value{});
      render->set("popup_widget", Value{});
@@ -2154,7 +2155,7 @@
      render->property("time_after_last_input", [this] { return Value::number(seconds_since_input()); });
  }
 
-@@ -593,6 +616,7 @@ std::string Runtime::translate(const Value& module, const std::string& page, con
+@@ -612,6 +644,7 @@ std::string Runtime::translate(const Value& module, const std::string& page, con
  // ---------------------------------------------------------------------------------------------
 
  void Runtime::unload_project() {
@@ -2162,7 +2163,8 @@
      page_music_.clear();
      running_.clear();
      events_.clear();
-@@ -1180,6 +1213,11 @@
+@@ -1178,6 +1211,11 @@ LiveWidget* Runtime::focused() {
+
  void Runtime::open_page(std::shared_ptr<LiveWidget> page, bool replace, std::function<void()> then) {
      if (replace) {
 +        // Keep LoadRoot's card check. CheckRoot is where the PAL chooser
@@ -2173,8 +2175,7 @@
          replacing_ = true;
          while (!pages_.empty()) close_page(pages_.back());
          replacing_ = false;
-     }
-@@ -1186,6 +1224,7 @@ void Runtime::open_page(std::shared_ptr<LiveWidget> page, bool replace, std::fun
+@@ -1185,6 +1223,7 @@ void Runtime::open_page(std::shared_ptr<LiveWidget> page, bool replace, std::fun
      if (std::find(pages_.begin(), pages_.end(), page) != pages_.end()) return;
      // A recent event (base/flight_recorder.h) before the page runs, so a crash while it loads names it.
      gt3r::flight_recorder::record("page", "%s/%s", project_name_.c_str(), page->name.c_str());
@@ -2182,7 +2183,7 @@
      pages_.push_back(page);
      autosave_due_ = true;
      note("page " + page->name);
-@@ -1214,6 +1239,7 @@ void Runtime::open_page(std::shared_ptr<LiveWidget> page, bool replace, std::fun
+@@ -1224,6 +1263,7 @@ void Runtime::open_page(std::shared_ptr<LiveWidget> page, bool replace, std::fun
          if (then) then();
          return Value{};
      };
@@ -2190,7 +2191,7 @@
      if (const Value initialize = page->handler("onInitialize"); !initialize.is_nil()) {
          try {
              vm_->then_call(initialize, {render_context_}, after);
-@@ -1260,7 +1286,7 @@ void Runtime::close_page(std::shared_ptr<LiveWidget> page) {
+@@ -1270,7 +1310,7 @@ void Runtime::close_page(std::shared_ptr<LiveWidget> page) {
      if (again != pages_.end()) pages_.erase(again);
      // Closing a page forgets the focus and the widget the cursor was in (0x22FA08): the page under it has its focus entered
      // again (its tool tip is back), as has a page opened again with the focus it had.
@@ -2199,15 +2200,15 @@
      autosave_due_ = true;
      note("page " + page->name + " closed");
      if (!replacing_ && !pages_.empty()) gt3r::flight_recorder::record("page", "%s/%s (back)", project_name_.c_str(), pages_.back()->name.c_str());
-@@ -1308,6 +1334,7 @@ void Runtime::mark_focus(LiveWidget& page) {
- void Runtime::queue_focus_events() {
+@@ -1321,6 +1361,7 @@ void Runtime::queue_focus_events() {
+     // when another reference keeps the detached widget alive.
      for (const auto& page : pages_) mark_focus(*page);
      if (const std::shared_ptr<LiveWidget> now = pages_.empty() ? nullptr : pages_.back()->focus.lock(), seen = focus_seen_.lock(); !pages_.empty() && now != seen) {
 +        cursor_aim_.reset();
          focus_seen_ = now;
          auto queue = [this](const std::shared_ptr<LiveWidget>& w, bool enter) {
              std::weak_ptr<LiveWidget> weak = w;
-@@ -1437,7 +1464,10 @@ void Runtime::dispatch_key(Key pressed, const std::shared_ptr<LiveWidget>& to) {
+@@ -1457,7 +1498,10 @@ void Runtime::dispatch_key(Key pressed, const std::shared_ptr<LiveWidget>& to) {
              const bool prologue = is_prologue();
              if (k == Key::Accept || k == Key::Cancel || (prologue && k == Key::Start)) {
                  const bool accept = k != Key::Cancel;
@@ -2410,7 +2411,7 @@
  #include "gt4r/menu/stage_motion.h"
 
  #include <algorithm>
-@@ -122,7 +123,7 @@ void CarMotion::set_car(const float trans[3], const float rotate[3]) {
+@@ -117,7 +118,7 @@ void CarMotion::set_car(const float trans[3], const float rotate[3]) {
      for (int i = 0; i < 3; ++i) cur[i] = trans[i];
      cur_rx = rotate[0], yaw = rotate[1], cur_rz = rotate[2];
      spin_force = spin_velocity = 0;
@@ -2419,7 +2420,7 @@
  }
 
  void CarMotion::warp() {
-@@ -133,28 +134,14 @@ void CarMotion::warp() {
+@@ -128,29 +129,14 @@ void CarMotion::warp() {
 
  void CarMotion::fadein(bool in) {
      alpha = in ? 1.0f : 0.0f;
@@ -2433,6 +2434,7 @@
  void CarMotion::step() {
 -    cur_alpha += (alpha - cur_alpha) * alpha_speed;
 -    cur_alpha = std::clamp(cur_alpha + alpha_step, 0.0f, 1.0f);
+-    dissolve = std::max(dissolve - dissolve_step, 0.0f);
 -    if (motion == 0) return;
 -    if (motion == 1) {
 -        // The turntable: a constant push against a drag, settling at 18.67 degrees a second.
@@ -2622,7 +2624,7 @@
          }
 --- a/no_card.cpp
 +++ b/no_card.cpp
-@@ -85,6 +85,24 @@ const Rule kRules[] = {
+@@ -86,6 +86,24 @@ const Rule kRules[] = {
      {"MemoryCard", "broken_file_retry_confirm", 0, Do::LoadFailed},
  };
 
@@ -2647,7 +2649,7 @@
  // A folder's path in lines the dialog holds.
  std::string folded(const std::string& path) {
      constexpr size_t kLine = 44;
-@@ -158,10 +176,12 @@ bool matches_template(const std::string& text, const std::string& pattern) {
+@@ -201,10 +219,12 @@ std::string save_notice(SaveNotice what, const std::string& language, const std:
 
  std::optional<CardAnswer> card_answer(Runtime& rt, const std::string& message) {
      if (rt.config().console_card) return std::nullopt;
@@ -2662,7 +2664,7 @@
          if (!text || text->empty() || !matches_template(message, *text)) continue;
          CardAnswer a{r.answer, {}};
          const std::string folder = n ? folded(n->card().folder()) : std::string();
-@@ -183,9 +203,35 @@ std::optional<CardAnswer> card_answer(Runtime& rt, const std::string& message) {
+@@ -226,9 +246,35 @@ std::optional<CardAnswer> card_answer(Runtime& rt, const std::string& message) {
  }
 
  void reword_card_texts(Project& project, const std::string& language) {
@@ -2698,7 +2700,7 @@
          {"MemoryCard", "You can turn off the power", "The game has been saved."},
          {"GTmodeProject::HomeRoot", "You can turn off the power", "The game has been saved."},
          {"GTmodeProject::TopRoot", "now saving", "Saving data..."},
-@@ -216,7 +262,11 @@ void reword_card_texts(Project& project, const std::string& language) {
+@@ -259,7 +305,11 @@ void reword_card_texts(Project& project, const std::string& language) {
          {"PhotoShootProject::SaveDialog", "Slot2", "Slot 2"},
          {"PhotoShootProject::ModeDialog", "TOOLTIP|Quality", "Set image quality when saving. Higher quality means larger file size."},
      };
@@ -2711,14 +2713,14 @@
      // The US disc's licenses come from GT3 or, here, Prologue too (earlier_saves.h); the European disc's say Prologue already.
      const char* const kLicenses[2] = {"GTmodeProject::StatusRoot", "already withdrawn gt4p"};
      if (const std::string* t = project.text().find(kLicenses[0], kLicenses[1]); t && t->find("GT3") != std::string::npos)
-@@ -245,6 +295,8 @@ std::string save_game_now(Runtime& rt) {
+@@ -288,6 +338,8 @@ std::string save_game_now(Runtime& rt) {
  }
 
- void autosave(Runtime& rt) {
+ static bool save_if_changed(Runtime& rt, bool tell_failure, bool license) {
 +    // TT writes the active rider through its own card manager.
-+    if (rt.config().tourist_trophy()) return;
++    if (rt.config().tourist_trophy()) return true;
      const std::shared_ptr<GameNatives> n = natives_of(rt);
-     if (!n || rt.config().console_card || rt.data_dir().empty()) return;
+     if (!n || rt.config().console_card || rt.data_dir().empty()) return true;
      GameState& s = n->state();
 --- a/text_layout.cpp
 +++ b/text_layout.cpp
@@ -2728,7 +2730,7 @@
 
  #include <algorithm>
  #include <cmath>
-@@ -68,6 +69,12 @@ struct Line {
+@@ -69,6 +70,12 @@ struct Line {
      std::vector<int> spaces; // a glyph's spaces before it on its line
      int space_count = 0;
      float pen = 0;
@@ -2741,7 +2743,7 @@
      bool soft = false;  // broken to fit, not at the text's own line end
      bool split = false; // within a word, at a hyphen
  };
-@@ -96,7 +103,7 @@ TextLayout lay_out(std::string_view s, const TextStyle& st, float x, float y, st
+@@ -97,7 +104,7 @@ TextLayout lay_out(std::string_view s, const TextStyle& st, float x, float y, st
      // A Latin glyph (0x492AC8): after a glyph of the same word its left offset and, unless it is a
      // digit, the font's pair spacing less the pair's kerning move it; the first of a word stands
      // at the pen.
@@ -2750,7 +2752,7 @@
          Line& line = lines.back();
          float d = 0;
          if (st.spacing.gt3) d = float(g.left - (prev ? kern(f, *prev, g) : 0));
-@@ -110,7 +117,8 @@ TextLayout lay_out(std::string_view s, const TextStyle& st, float x, float y, st
+@@ -111,7 +118,8 @@ TextLayout lay_out(std::string_view s, const TextStyle& st, float x, float y, st
          p.w = float(g.width) * scale_x, p.h = float(g.height) * scale_y;
          p.sx = g.atlas_x, p.sy = g.atlas_y, p.sw = g.width, p.sh = g.height;
          if (g.width && g.height) line.glyphs.push_back(p), line.spaces.push_back(line.space_count);
@@ -2760,7 +2762,7 @@
          prev = &g;
      };
      // The space, and a code the font does not have: the space's step, and the next glyph is the
-@@ -118,7 +126,7 @@ TextLayout lay_out(std::string_view s, const TextStyle& st, float x, float y, st
+@@ -119,27 +127,29 @@ TextLayout lay_out(std::string_view s, const TextStyle& st, float x, float y, st
      auto space = [&] {
          const FontGlyph* g = font.glyph(' ');
          const float step = g ? float(g->advance) : float(font.size / 2);
@@ -2769,17 +2771,37 @@
          ++lines.back().space_count;
          prev = nullptr;
      };
-@@ -126,7 +134,8 @@ TextLayout lay_out(std::string_view s, const TextStyle& st, float x, float y, st
-     size_t i = 0;
-     // By words (`justify_width`) each word's last letter steps the pen by its own width (0x245C90 draws them one by one).
-     const bool words = st.justify_width > 0 && st.last_by_width;
--    float last = 0;
+
+-    auto kanji = [&](u32 code) {
++    size_t i = 0;
++    // By words (`justify_width`) each word's last letter steps the pen by its own width (0x245C90 draws them one by one).
++    const bool words = st.justify_width > 0 && st.last_by_width;
 +    float last = 0, joined_pen = 0;
 +    bool after_wide = false;
++    auto kanji = [&](u32 c) {
+         Line& line = lines.back();
+         PlacedGlyph p;
+-        p.font = nullptr, p.code = code, p.color = color;
++        p.font = nullptr, p.code = c, p.color = color;
+         p.x = line.pen + float(font.kanji_dx + (prev && !st.spacing.gt3 ? 1 : 0)) * sx, p.y = float(font.kanji_dy) * sy;
+         p.w = float(font.kanji_width) * sx, p.h = float(font.kanji_height) * sy;
+         p.sw = u16(st.kanji->cell_width), p.sh = u16(st.kanji->cell_height);
+         line.glyphs.push_back(p), line.spaces.push_back(line.space_count);
+-        line.pen += float(st.spacing.wide_advance) * sx;
++        after_wide = !st.spacing.gt3;
++        joined_pen = line.advanced(float(st.spacing.wide_advance + 1), sx);
++        line.pen = line.advanced(float(st.spacing.wide_advance), sx);
+         prev = nullptr;
+     };
+-
+-    size_t i = 0;
+-    // By words (`justify_width`) each word's last letter steps the pen by its own width (0x245C90 draws them one by one).
+-    const bool words = st.justify_width > 0 && st.last_by_width;
+-    float last = 0;
      while (i < s.size()) {
          note_width(i);
          if (words && (s[i] == ' ' || s[i] == '\n' || s[i] == '\v' || s[i] == '\x0e')) lines.back().pen -= last;
-@@ -138,6 +147,11 @@ TextLayout lay_out(std::string_view s, const TextStyle& st, float x, float y, st
+@@ -151,6 +161,11 @@ TextLayout lay_out(std::string_view s, const TextStyle& st, float x, float y, st
          else if (c >= 0xE0 && i + 2 < s.size()) c = ((c & 0xF) << 12) | ((u8(s[i + 1]) & 0x3F) << 6) | (u8(s[i + 2]) & 0x3F), n = 3;
          else if (c >= 0xC0 && i + 1 < s.size()) c = ((c & 0x1F) << 6) | (u8(s[i + 1]) & 0x3F), n = 2;
          i += n;
@@ -2791,18 +2813,7 @@
          if (c == '%' && i < s.size()) {
              const char m = s[i];
              if (m == '%') ++i; // a percent sign
-@@ -197,7 +211,9 @@ TextLayout lay_out(std::string_view s, const TextStyle& st, float x, float y, st
-                 p.w = float(font.kanji_width) * sx, p.h = float(font.kanji_height) * sy;
-                 p.sw = u16(st.kanji->cell_width), p.sh = u16(st.kanji->cell_height);
-                 line.glyphs.push_back(p), line.spaces.push_back(line.space_count);
--                line.pen += float(st.spacing.wide_advance) * sx;
-+                after_wide = !st.spacing.gt3;
-+                joined_pen = line.advanced(float(st.spacing.wide_advance + 1), sx);
-+                line.pen = line.advanced(float(st.spacing.wide_advance), sx);
-                 prev = nullptr;
-                 continue;
-             }
-@@ -213,8 +229,8 @@ TextLayout lay_out(std::string_view s, const TextStyle& st, float x, float y, st
+@@ -223,8 +238,8 @@ TextLayout lay_out(std::string_view s, const TextStyle& st, float x, float y, st
              space();
              continue;
          }

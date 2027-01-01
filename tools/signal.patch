@@ -69,13 +69,13 @@
              animated_.prune_counter = 0;
 --- a/gadget_bodies.h
 +++ b/gadget_bodies.h
-@@ -66,6 +66,9 @@
- private:
+@@ -85,6 +85,9 @@ private:
+     };
      bool ground_plane(Body& b, const course::Runway& road) const;
      void place(Body& b, const Gadgets::Kind& k, const course::Runway* road) const;
 +
 +protected:
 +    // TT shares the scene and body records with its fixed-step solver.
      std::vector<Body> bodies_;
-     std::vector<int> contacts_;
-     std::vector<float> impulses_;
+     std::vector<CachedHull> hull_cache_;
+     std::vector<u32> wall_cand_;

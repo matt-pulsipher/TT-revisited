@@ -145,7 +145,8 @@ void CollisionCheck::begin(Ee& e,bool solo) {
         z.rumble_steps=s32(e.r32(a+0x4e0)); z.rumble_level=read(0x4e4);
         z.sound_steps=s32(e.r32(a+0x4e8)); z.sound_level=read(0x4ec);
         rumble[i]=s(0x62c);
-        cars[j]={s(0x468),solo || motion::excluded(input),!s.byte(0x486) && !s.byte(0x487),s(0x47c),&rumble[i]};
+        cars[j]={.dt=s(0x468), .ghost=solo || motion::excluded(input),
+                 .player=!s.byte(0x486) && !s.byte(0x487), .steer=s(0x47c), .rumble=&rumble[i]};
     }
     collide::pair_tables(predicted);
     collide::step_all(predicted,cars,*boundary,&hits);

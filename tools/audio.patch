@@ -284,19 +284,24 @@
      // The hose's sound (0x3934A0 effect 70, both sides at the master's level): held from the step a hose of the pits
      // begins to run until none does (0x393528).
      void refueling(bool on);
-@@ -163,9 +164,8 @@ public:
+@@ -161,12 +162,10 @@ public:
+     size_t recorded_steps() const { return recorded_.size(); }
+     // A run begins (also a retry): its kind of music, and by its start (the race information's +0xB4, 0x3C0208): 1 and 2 (a
      // hold of 8 or 10 s) the kind's start jingle, -1 (rolling) the racing music at once (rolling()), any other nothing until
-     // the start. `as_replay`: a recorded race of the disc's run again as its replay (the Replay Theater's, the title's
-     // time-out's: the program's load_replay plays them in the race's replay mode): heard with the replay's options, the
--    // master rising over 3 s as a replay's (replay()), the start as the run has it and the play list's next piece chosen at
--    // once (its caption shows before the start; first_song()), played at the start.
+-    // the start. `as_replay`: a recorded demonstration or a live preview. Use the replay's options and camera ducking,
+-    // but keep the run's own start. Choose the play list's next piece at once for the caption (first_song()) and play
+-    // it at the start.
 -    void begin_run(RaceMusic kind, int start, bool as_replay = false);
+-    // Resume without replaying the start jingle or signal. A pending countdown still cues the song.
+-    void resume_run(RaceMusic kind, bool held);
++    // the start. `as_replay`: a recorded race of the disc's run again as its replay (the Replay Theater's, the title's
++    // time-out's: the program's load_replay plays them in the race's replay mode): heard with the replay's options, the
 +    // first song known before the start. A live preview (mode 4) uses replay options with a short initial fade.
 +    void begin_run(RaceMusic kind, int start, bool as_replay = false, bool preview = false);
      // A replay loaded from its file, before replay(): its race's kind and start as begin_run takes them, and the steps heard
      // before the start's signal (none: a start without one of its own, a rolling one). replay() then plays it as the replay
      // after the race: the start's jingle, count and signal, the play list's next piece as the race's first.
-@@ -195,7 +195,7 @@ public:
+@@ -196,7 +195,7 @@ public:
      // The race's start jingle (before the count) and finish jingle (0x3A0228; the license tests' display, 0x3BD330, plays
      // none at their finish).
      void intro();
@@ -305,7 +310,7 @@
      // A license test's result (0x3E1C80, 0x3E1EA0): the grade's jingle (0 gold, 1 silver, 2 bronze, anything else failed; a
      // coffee break's the kind's goal jingle), the cars and the course faded out over a second (0x391DC8).
      void license_result(int grade);
-@@ -213,6 +213,8 @@ public:
+@@ -214,6 +213,8 @@ public:
      // run, toward 0.2 while its recording plays (when it changes). Each over 1 s.
      void set_replay_shot(bool designer) { designer_shot_ = designer; }
      void set_free_run_duck(bool on);
@@ -314,7 +319,14 @@
 
      // The master level now, and what the last step did.
      float master() const { return mix_->master; }
-@@ -283,6 +285,9 @@ private:
+@@ -280,12 +281,15 @@ private:
+     // (the live run's step of START, kept here), as its recording has it.
+     size_t start_step_ = SIZE_MAX, replay_piece_step_ = SIZE_MAX;
+     bool replay_ = false;
+-    bool run_as_replay_ = false; // a demonstration or preview (begin_run): the replay's options, the start heard live
++    bool run_as_replay_ = false; // a recorded race run as its replay (begin_run): the replay's options, the start heard live
+     bool first_queued_ = false;  // its first piece chosen, not yet played (rolling() plays it)
+     bool replay_levels() const { return replay_ || run_as_replay_; }
      bool intro_ = false; // the run began with its kind's start jingle (begin_run): its replay plays it again
      bool designer_shot_ = false, free_run_duck_ = false;
      void duck();
@@ -408,8 +420,7 @@
  }
 
  RaceSound::Held RaceSound::held(const char* name) {
-@@ -171,26 +179,23 @@ RaceSound::Held RaceSound::held(const char* name) {
-     const sound::EffectEntry* e = name ? library_->effects().find(name) : nullptr;
+@@ -172,7 +180,7 @@ RaceSound::Held RaceSound::held(const char* name) {
      if (!e || e->sequence) return h;
      h.gain = library_->effect_gain(name);
      h.bank = library_->effect_bank(e->bank);
@@ -418,7 +429,7 @@
      return h;
  }
 
- void RaceSound::send(Held& h, float left, float right, float pitch) {
+@@ -180,17 +188,14 @@ void RaceSound::send(Held& h, float left, float right, float pitch) {
      if (!h.bank || h.program < 0) return;
      left *= h.gain;
      right *= h.gain;
@@ -441,7 +452,7 @@
  }
 
  bool RaceSound::play_effect(const char* name, float level) {
-@@ -203,15 +208,17 @@ bool RaceSound::play_effect(const char* name, float level) {
+@@ -208,15 +213,17 @@ bool RaceSound::play_effect(const char* name, float level) {
      // single notes by their level.
      p.priority = e->sequence ? 0x7FFFFFFF : level_priority(level);
      if (e->sequence) return driver_.play_effect(bank, e->index, e->key, p) != 0;
@@ -462,7 +473,7 @@
      const float share = previewing_ ? preview_share_ : 1.0f; // (ours: preview_song)
      return share * (racing ? table * float(replay_levels() ? options_.replay_music : options_.music) / 128.0f : table);
  }
-@@ -222,7 +229,8 @@ bool RaceSound::play_stream(const char* group, int number, bool racing) {
+@@ -227,7 +234,8 @@ bool RaceSound::play_stream(const char* group, int number, bool racing) {
      const std::string file = g >= 0 ? library_->stream_file(g, number) : std::string();
      if (file.empty()) return false;
      const float level = stream_level(racing);
@@ -472,7 +483,7 @@
      report_.music = file;
      if (!music_.play) return false;
      return music_.play(file, false, level);
-@@ -274,14 +282,13 @@ bool RaceSound::play_song(const RaceSong& s) {
+@@ -279,14 +287,13 @@ bool RaceSound::play_song(const RaceSong& s) {
          ok = play_stream("racing", s.piece, true);
      } else if (const gt3r::race::CustomSong* c = yours_ ? yours_->song(s.id) : nullptr) {
          const float level = stream_level(true);
@@ -488,7 +499,7 @@
      if (yours_) {
          yours_->started(s);
          if (remember_song_) yours_->set_last_song(s);
-@@ -312,7 +319,7 @@ void RaceSound::end_preview(bool resume) {
+@@ -317,7 +324,7 @@ void RaceSound::end_preview(bool resume) {
      previewing_ = false, preview_share_ = 1.0f;
      if (music_.stop) music_.stop();
      racing_ = resume && preview_racing_ && preview_back_.valid() && play_song(preview_back_);
@@ -497,7 +508,7 @@
  }
 
  RaceSong RaceSound::song_at(size_t i) {
-@@ -354,21 +361,25 @@ void RaceSound::start() {
+@@ -359,31 +366,30 @@ void RaceSound::start() {
      if (!replay_ && !started_) start_step_ = recorded_.size();
      start_signal();
      if (replay_) return; // (a replay's racing piece: replay())
@@ -512,7 +523,8 @@
 +    // Its replay finishes with the ordinary goal cue (38CBB8).
 +    if (as_replay && kind == RaceMusic::Challenge) kind = RaceMusic::Race;
      kind_ = kind;
-     started_ = racing_ = replay_ = false;
+-    started_ = racing_ = replay_ = designer_shot_ = false;
++    started_ = racing_ = replay_ = false;
      run_as_replay_ = as_replay, first_queued_ = false;
      first_song_ = {};
      start_step_ = replay_piece_step_ = SIZE_MAX;
@@ -529,7 +541,17 @@
      intro_ = start == 1 || start == 2;
      if (intro_) intro();
      else if (start == -1) rolling();
-@@ -395,11 +406,17 @@ void RaceSound::start_signal() {
+ }
+
+-void RaceSound::resume_run(RaceMusic kind, bool held) {
+-    begin_run(kind, int(race::StartType::None));
+-    if (!held && racing_music(kind)) rolling();
+-}
+-
+ void RaceSound::begin_saved_replay(RaceMusic kind, int start, std::optional<size_t> before_start) {
+     begin_run(kind, int(race::StartType::None), true); // (nothing played yet: replay() does)
+     intro_ = start == 1 || start == 2;
+@@ -405,14 +411,20 @@ void RaceSound::start_signal() {
 
  void RaceSound::rolling() {
      if (racing_) return;
@@ -547,8 +569,12 @@
 +    racing_ = play_racing();
  }
 
- void RaceSound::duck() { fade(designer_shot_ && replay_ ? 0.45f : free_run_duck_ ? 0.2f : 1.0f, 1.0f); }
-@@ -410,13 +427,31 @@ void RaceSound::set_free_run_duck(bool on) {
+-void RaceSound::duck() { fade(designer_shot_ && replay_levels() ? 0.45f : free_run_duck_ ? 0.2f : 1.0f, 1.0f); }
++void RaceSound::duck() { fade(designer_shot_ && replay_ ? 0.45f : free_run_duck_ ? 0.2f : 1.0f, 1.0f); }
+
+ void RaceSound::set_free_run_duck(bool on) {
+     if (on == free_run_duck_) return;
+@@ -420,13 +432,31 @@ void RaceSound::set_free_run_duck(bool on) {
      duck();
  }
 
@@ -583,7 +609,7 @@
      for (auto& c : cars_) c->stop(), c->restart_flames();
      replay_step_ = 0;
      racing_ = false;
-@@ -438,10 +473,11 @@ void RaceSound::replay() {
+@@ -448,10 +478,11 @@ void RaceSound::replay() {
      if (replay_first_.valid()) racing_ = play_song(replay_first_);
  }
 
@@ -597,7 +623,7 @@
  }
 
  void RaceSound::refueling(bool on) {
-@@ -458,18 +494,18 @@ void RaceSound::contact(size_t car, int kind, float force) {
+@@ -468,18 +499,18 @@ void RaceSound::contact(size_t car, int kind, float force) {
 
  void RaceSound::set_music_on(bool on) {
      music_held_ = !on;
@@ -620,7 +646,7 @@
      if (paused) {
          for (auto& c : cars_) c->stop();
          quiet_course();
-@@ -478,7 +514,7 @@ void RaceSound::pause(bool paused) {
+@@ -488,7 +519,7 @@ void RaceSound::pause(bool paused) {
 
  void RaceSound::quiet_course() {
      const auto off = [&](Held& h) {
@@ -629,13 +655,13 @@
      };
      for (Held& h : ambience_) off(h);
      for (Held& h : tunnel_) off(h);
-@@ -494,15 +530,11 @@ void RaceSound::stop() {
+@@ -504,15 +535,11 @@ void RaceSound::stop() {
 
  void RaceSound::update(std::span<const CarSoundState> states, const SoundListener& camera, int target) {
      if (paused_) return;
--    // The master level. In a replay the duck is asked for every step (RaceBase virtual 75): the
+-    // The master level. In replays and demonstrations the duck is asked for every step (RaceBase virtual 75): the
 -    // step toward it is worked out again from where the master is.
--    if (replay_) duck();
+-    if (replay_levels()) duck();
 -    if (mix_->tables.prologue) fade_ = fade_target_ = 1.0f; // (Prologue's master has no fade and no duck: [0x50397C] is 1)
 -    fade_ = fade_ < fade_target_ ? std::min(fade_ + fade_step_, fade_target_) : std::max(fade_ - fade_step_, fade_target_);
 -    const float table = library_ ? library_->levels().level(int(options_.mode), sound::VolumeTable::Race) : 1.0f;
@@ -650,7 +676,7 @@
      const float master = mix_->master;
 
      // The cars.
-@@ -532,6 +564,7 @@ void RaceSound::update(std::span<const CarSoundState> states, const SoundListene
+@@ -542,6 +569,7 @@ void RaceSound::update(std::span<const CarSoundState> states, const SoundListene
                       double(r.turbine), double(r.whine), double(r.cabin), double(wheel), note < 0 ? "-" : CarSound::wheel_note_name(note), double(s.speed), s.clutch,
                       double(s.gear_ratio), double(s.throttle));
          }
@@ -658,7 +684,7 @@
      }
      ++log_step_;
 
-@@ -547,7 +580,9 @@ void RaceSound::update(std::span<const CarSoundState> states, const SoundListene
+@@ -557,7 +585,9 @@ void RaceSound::update(std::span<const CarSoundState> states, const SoundListene
          at.position = from.position, at.velocity = from.velocity, at.right = from.right;
          if (ground_) {
              sim::GroundHit hit;
@@ -669,7 +695,7 @@
          }
          listeners.push_back(at);
      }
-@@ -564,11 +599,11 @@ void RaceSound::update(std::span<const CarSoundState> states, const SoundListene
+@@ -574,11 +604,11 @@ void RaceSound::update(std::span<const CarSoundState> states, const SoundListene
      send(heri_, helicopter_ ? 1.0f : 0.0f, helicopter_ ? 1.0f : 0.0f, 1);
      send(refueling_, refueling_on_ ? master : 0.0f, refueling_on_ ? master : 0.0f, 1);
      report_.tunnel1 = t1, report_.tunnel2 = t2, report_.reverb = course_.reverb();

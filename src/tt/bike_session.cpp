@@ -527,7 +527,8 @@ void Field::integrate() {
         const auto s=b.state;
         export_contact(body,contact_pose(b));
         rumble[i]=s(0x62c);
-        cars[i]={s(0x468),excluded(b) || (no_contact & (1u<<i)),!b.alternate(),s(0x47c),&rumble[i]};
+        cars[i]={.dt=s(0x468), .ghost=excluded(b) || (no_contact & (1u<<i)),
+                 .player=!b.alternate(), .steer=s(0x47c), .rumble=&rumble[i]};
     }
     hits.clear();
     collide::step_all(bodies,cars,walls,&hits);
