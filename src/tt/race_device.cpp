@@ -18,7 +18,7 @@ Response classic_input(const gt3r::PadState& menu,const gt3r::PadState& race,boo
 
 gt4r::input::RaceInput device_input(const gt3r::InputManager& input,int index,
     const gt4r::input::WheelSettings& wheel,
-    DigitalSteering& keys) {
+    DigitalSteering& keys,bool touch_look_back) {
     const auto& buttons=input.race_pad(index);
     ctl::RaceInput in;
     if(ctl::console_layout(input,index) && !input.wheel_steering(index)) {
@@ -37,6 +37,7 @@ gt4r::input::RaceInput device_input(const gt3r::InputManager& input,int index,
             buttons.extra_down(ctl::kRiderAft),
             in.views&ctl::RaceInput::kBackView);
     }
+    if(!index && touch_look_back)ctl::press(in,ctl::ButtonAction::BackView);
     // A host D-pad reports a direction (Classic uses +/-2). TT's
     // steering expects the same range as a stick in either layout.
     keys.apply(in.frame);

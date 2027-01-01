@@ -14,7 +14,7 @@ Response classic_input(const gt3r::PadState& menu,const gt3r::PadState& race,boo
 
 gt4r::input::RaceInput device_input(const gt3r::InputManager& input,int index,
     const gt4r::input::WheelSettings& wheel,
-    DigitalSteering& keys);
+    DigitalSteering& keys,bool touch_look_back=false);
 
 // Read a finished physics step. The shared host mixer owns the devices.
 gt4r::input::CarFeel bike_feel(const motion::Field& field,size_t slot);

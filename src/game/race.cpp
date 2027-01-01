@@ -162,7 +162,7 @@ struct Controls : tt::view::Selection {
     }
     int id() const {return selected()?1:views[camera];}
     PadFrame read(App& app,int index,bool locked) {
-        auto in=tt::input::device_input(app.input(),index,wheel,keys);
+        auto in=tt::input::device_input(app.input(),index,wheel,keys,app.touch_look_back());
         if(!index) {
             if(app.touch_camera())in.views|=ctl::RaceInput::kPlayView;
             if(app.touch_action(gt3r::TouchAction::Ghost))in.special|=ctl::RaceInput::kGhost;
@@ -174,7 +174,6 @@ struct Controls : tt::view::Selection {
         else look={};
         pressed=in.special&~special;
         special=in.special;
-        if(!index && app.touch_look_back())in.views|=ctl::RaceInput::kBackView;
         select(in.views,int(names.size()),locked);
         return in.frame;
     }
