@@ -343,6 +343,11 @@ to watch the ride automatically. Select opens the viewfinder and
 returns to replay. **Best Shot** on the course page offers the
 [course's marked shots](specs/recording.md#photo-ride) from the same ride.
 
+In the viewfinder, the keyboard uses the same four directions as the left
+stick. Accelerate and brake (W/S by default) aim up and down. Steering (A/D)
+aims left and right. With the default keys, Enter operates the shutter and
+V focuses.
+
 In a replay, Start leaves playback. Use Select for playback controls, or for
 the viewfinder in the photo paths. Set **Replay pause** to **Pause and seek**
 to use Select for playback controls in all three paths. R3 opens the

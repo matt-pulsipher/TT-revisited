@@ -1881,6 +1881,7 @@ public:
         return playing() && !editor && !shoot && !results && !preview_paused &&
                !(playback && playback->paused()) && !(network && network->menu());
     }
+    bool uses_photo_keys() const override {return bool(shoot);}
     bool back_is_start() const override {return touch_layout()==gt3r::TouchLayout::Driving;}
     bool touch_nitrous() const override {return touch_layout()==gt3r::TouchLayout::Driving;}
     gt3r::TouchLayout touch_layout() const override {
