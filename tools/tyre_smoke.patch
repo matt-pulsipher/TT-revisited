@@ -10,12 +10,15 @@
      struct Puff {
          bool live = false;
          int k = 0, cls = 0;
-@@ -93,6 +96,8 @@
+@@ -93,6 +96,10 @@
          float size = 0, strength = 0, weight = 1, rot = 0, vy = 0, fade_m = 1, grow_m = 1;
          render::Vec3 pos, ground;
      };
 +    auto& particles() { return puffs_; }
++    static constexpr int exhaust_class = 6;
++    void exhaust_opacity(float opacity) { classes_[exhaust_class].opacity = opacity; }
 +private:
      float rand01();
-     std::array<Class, 6> classes_{};
+-    std::array<Class, 6> classes_{};
++    std::array<Class, 7> classes_{};
      float shade_floor_ = 0.42f;

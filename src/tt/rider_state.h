@@ -1,5 +1,6 @@
 #pragma once
 #include "tt/rider_pose.h"
+#include <optional>
 #include "tt/rider_clearance.h"
 #include "tt/rider_getup.h"
 #include "tt/rider_velocity.h"
@@ -14,6 +15,11 @@ struct RiderState {
     fall::Detached detached{};
     posture::Skeleton seated{};
     std::uint32_t seed=0x8ba29f87;
+    struct ExhaustFrame {
+        std::uint32_t seed;
+        stride::Plane ground;
+    };
+    std::optional<ExhaustFrame> exhaust;
     bool ready=false,placed=false,buffer=false,reduced=false; // base seat +3B28
     const posture::Skeleton& skeleton() const {return detached.active?detached.skeleton:seated;}
     void place(const motion::Machine& bike,const BikeRig& rig,

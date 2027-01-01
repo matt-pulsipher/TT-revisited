@@ -32,6 +32,7 @@ struct SeatHistory {
     posture::F head_turn_rate{},opening{};
     // 3AD418/28/38. Placement defaults precede the reset-tick reach solve.
     posture::F pitch{},limit=posture::F::raw(0x3fc90fda),torso_length=posture::F::raw(0x3f800000);
+    stride::Plane ground{posture::axis_y(),{}}; // J+C2C, read before the next road query
     std::int32_t hint=-1; // J+C4C, current road triangle for the wall sweep
     fall::KneeSpread knee_spread{};
     std::array<posture::V3,2> knees{};

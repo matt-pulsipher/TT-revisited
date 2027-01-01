@@ -186,6 +186,7 @@ BikeVisual::BikeVisual(GpuContext& gpu,gt3r::Vfs& vfs,const Outfit& kit,ByteSpan
     if(track) {
         lighting::reflections(model,*track);
         lamps=BikeLamps::read(car);
+        exhaust_ports=motion::exhaust_ports(car);
         spark_points=motion::spark_points(car);
         auto& chassis=model.parts[Motorcycle::Chassis];
         chassis.compute_bounds();

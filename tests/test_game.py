@@ -2736,7 +2736,7 @@ end
             self.assertIn("TT replay opening slot=0 tick=62 active=0", log)
         self.assertNotIn("TT effects drawn", live)
         for view in (0, 1):
-            self.assertIn(f"TT smoke drawn view={view} items=1 offscreen=0", live)
+            self.assertRegex(live, rf"TT smoke drawn view={view} items=1 offscreen=0 exhaust=[1-9]")
 
         def frames(text):
             return re.findall(r"TT effects tick=[1-9]\d* contact=\d+ bursts=\d+ active=\d+ state=\w+ smoke=\d+", text)
@@ -2751,7 +2751,7 @@ end
         self.assertIn("tick=600 contact=1 bursts=1 active=6 ", race[599])
         for text, offset in ((play, 0), (seek, 600)):
             self.assertIn("TT effects drawn view=0 items=1", text)
-            self.assertIn("TT smoke drawn view=0 items=1 offscreen=0", text)
+            self.assertRegex(text, r"TT smoke drawn view=0 items=1 offscreen=0 exhaust=[1-9]")
             updates = frames(text)
             self.assertGreaterEqual(len(updates) + offset, 800)
             self.assertEqual(updates, race[offset:offset + len(updates)])

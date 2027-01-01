@@ -617,6 +617,23 @@ race. Both halves drew smoke. Only the full-screen replay drew sparks.
 This checks rewind and rendering dispatch. Image parity is still to
 measure.
 
+### Two-stroke exhaust
+
+The US disc has exhaust outlets on 22 of 132 race models. CAR4 info
+`+38/+3C` gives the count and file offset of 24-byte position and
+direction pairs. The primary rider calls `3CB5E0` at `3B1A68` with
+the previous road plane and a local copy of the rider's random seed.
+`2FE5A0` combines throttle and rpm with a low-rpm floor and the
+installed engine scale. Between 40 and 80 km/h the trail spreads
+into more, fainter puffs per outlet.
+
+`34B928` sends these requests to the wheel smoke pool with shape bit
+`10`, class data at `5F2CF8` and a separate velocity. Each update
+applies drag before translation and skips the ground retirement test.
+The [physics test](../../tests/test_bike_physics.cpp) checks idle and
+moving puffs against the US routines. The Battle rewind test checks
+that both views and the resumed replay submit exhaust to the renderer.
+
 ### Wheel smoke, dust and leaves
 
 The [wheel effects](../../src/tt/bike_particles.cpp) come from the same
