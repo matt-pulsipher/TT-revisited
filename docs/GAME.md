@@ -219,6 +219,18 @@ little change in direction. Moving the rider forward or back shifts
 weight independently. License School disables weight shifts and automatic
 tuck. Strict Judgment also disables weight shifts.
 
+On phones and tablets, open **Settings → Touch → Steering** and choose
+**D-pad** or **Analog stick**. Left and right steer. Up shifts weight
+forward and down shifts it back. On the D-pad, steering takes priority
+over weight shifts, as on PS2. Use a second finger on **GAS** or **BRAKE**.
+With the default pedal settings, the top of each pedal gives full input.
+
+To try a wheelie, pull the left stick back as you accelerate from a
+standing start. For a stoppie, build speed on a straight, then push
+the stick forward and brake hard. Release the stick and ease off the
+throttle or brake to land. The Honda VFR400R RacingModified ’89 can
+do both at Tsukuba with either controller layout.
+
 | Keyboard defaults | Modern | Classic |
 | --- | --- | --- |
 | Steer | Left / Right or A / D | Left / Right or A / D |

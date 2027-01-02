@@ -1,9 +1,12 @@
 // Exercise the same host adapters as the race and the Controls preview.
 // Only the two explicitly named virtual pads may be sent feedback.
 #include "tt/assets.h"
+#include "input/touch_controls.h"
 #include "tt/bike_session.h"
 #include "tt/bike_tire.h"
 #include "tt/race_device.h"
+#include "tt/race_session.h"
+#include "tt/rider_dimensions.h"
 #include "base/file.h"
 #include "gt4r/formats/course/course_file.h"
 #include <SDL3/SDL.h>
@@ -226,7 +229,102 @@ void keyboard() {
     }
 }
 
-void devices(const ctl::CarFeel& f) {
+// Tsukuba standing start on the VFR400R RM. Repeat the same throttle
+// and brake inputs with the stick centered to rule out bumps or launch.
+void wheel_lifts(tt::race::Session& game,const m::PadFrame& gas,const m::PadFrame& back,
+                 const m::PadFrame& brake,const m::PadFrame& forward,const m::PadFrame& coast) {
+    for(bool stoppie:{false,true})for(bool shift:{false,true}) {
+        game.begin();
+        const auto& bike=game.field.bikes.front();
+        auto load=[&](unsigned axle){return m::wheel(bike.input(),axle)(0x48).host();};
+        auto tick=[&](const m::PadFrame& pad){game.tick({&pad,1});};
+        if(stoppie)for(int t=0;t<260;++t)tick(gas);
+        const unsigned lifted=stoppie?1:0;
+        const auto& held=stoppie?(shift?forward:brake):(shift?back:gas);
+        int run=0,longest=0;
+        float peak=0;
+        for(int t=0;t<240;++t) {
+            tick(t<100?held:coast);
+            const float pitch=bike.state.get(0x588)*(stoppie?-1:1);
+            if(load(lifted)==0 && load(1-lifted)>0 && bike.state.get(0x55c)>3) {
+                longest=std::max(longest,++run);
+                peak=std::max(peak,pitch);
+            } else run=0;
+        }
+        const std::string maneuver=stoppie?"Stoppie":"Wheelie";
+        if(shift) {
+            // Sustained single-wheel contact and at least ten degrees of pitch.
+            check(longest>=30 && peak>.17453f,maneuver+" did not lift");
+        } else check(longest==0,maneuver+" with centered stick");
+        check(load(0)>0 && load(1)>0 && !game.entries[0].falls,"Land on both wheels");
+    }
+}
+
+// Feed two simultaneous fingers through the same overlay as App::update.
+void touch_lifts(tt::race::Session& game,InputManager& input,int player,bool dpad) {
+    static_assert(ctl::kRiderFore==1 && ctl::kRiderAft==2); // Extra button slots in touch.patch
+    TouchConfig config;
+    config.mode=TouchConfig::Mode::On;
+    config.steering=dpad?TouchConfig::Steering::DPad:TouchConfig::Steering::Stick;
+    config.left_handed=player!=0;
+    IniDocument saved;
+    config.save(saved);
+    TouchControls touch;
+    touch.configure(TouchConfig::load(saved));
+    touch.set_layout(TouchLayout::Driving);
+    auto widget=[&](std::string_view key) {
+        for(const auto& w:touch.widgets())if(w.key==key)return w;
+        throw std::runtime_error("Missing touch control "+std::string(key));
+    };
+    const auto control=widget("drive.steer");
+    using Kind=TouchControls::Widget::Kind;
+    check(control.kind==(dpad?Kind::DPad:Kind::Stick),"Saved touch steering");
+    const float x=control.x+(dpad?control.w/2:0),y=control.y+(dpad?control.h/2:0);
+    const float reach=control.w*(dpad?.32f:1.f);
+    tt::input::DigitalSteering keys;
+    auto read=[&] {
+        touch.update(dt,0);
+        input.set_overlay(player,touch.pad());
+        update(input);
+        const auto in=tt::input::device_input(input,player,{},keys);
+        check(!(in.special&(ctl::RaceInput::kGhost|ctl::RaceInput::kBestLine)),"Touch weight toggled ghost or line");
+        return in.frame;
+    };
+    auto sample=[&](std::string_view key,int direction) {
+        const auto pedal=widget(key);
+        check(touch.finger_down(1,pedal.x+pedal.w/2,pedal.y+pedal.h/10,1),"Touch pedal");
+        check(touch.finger_down(2,x,y,1),"Touch steering");
+        touch.finger_move(2,x,y+direction*reach,1);
+        auto frame=read();
+        touch.finger_up(1);
+        touch.finger_up(2);
+        return frame;
+    };
+    const auto gas=sample("drive.gas",0),back=sample("drive.gas",1);
+    const auto brake=sample("drive.brake",0),forward=sample("drive.brake",-1);
+    const auto coast=read();
+    check(!coast.throttle && !coast.brake && !coast.nitrous && !coast.steer,"Release touch controls");
+    wheel_lifts(game,gas,back,brake,forward,coast);
+    touch.finger_down(3,x-reach,y,1);
+    const auto left=read();
+    check(left.steer==(dpad?348:4096) && !left.nitrous,"Touch steering without weight shift");
+    if(dpad) {
+        touch.finger_move(3,x-reach,y-reach,1);
+        const auto diagonal=read();
+        check(diagonal.steer>0 && !diagonal.nitrous,"D-pad diagonal prioritizes steering");
+        touch.finger_down(4,x,y+reach,1);
+        check(!read().nitrous,"D-pad left suppresses down");
+        touch.finger_up(3);
+        check(read().nitrous==4,"Held down resumes after steering");
+        touch.finger_down(5,x+reach,y,1);
+        const auto right=read();
+        check(!right.nitrous && touch.pad().down(PadButton::Right),"D-pad right suppresses held down");
+    }
+    input.set_overlay(player,{});
+    update(input);
+}
+
+void devices(const ctl::CarFeel& f,tt::race::Session& game) {
     ctl::register_extra_controls();
     ctl::register_original_race_copy();
     keyboard();
@@ -256,6 +354,25 @@ void devices(const ctl::CarFeel& f) {
         check(SDL_SetJoystickVirtualAxis(pad.stick,id,value),"Move virtual stick");
         update(input);
     };
+    for(int p:{0,1}) {
+        Pad& pad=p?b:a;
+        auto sample=[&](int pedal,Sint16 stick) {
+            if(p) {
+                axis(pad,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,pedal>0?SDL_MAX_SINT16:SDL_MIN_SINT16);
+                axis(pad,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,pedal<0?SDL_MAX_SINT16:SDL_MIN_SINT16);
+            } else {
+                pad.press(SDL_GAMEPAD_BUTTON_SOUTH,pedal>0);
+                pad.press(SDL_GAMEPAD_BUTTON_WEST,pedal<0);
+            }
+            axis(pad,SDL_GAMEPAD_AXIS_LEFTY,stick);
+            return read(p);
+        };
+        const auto gas=sample(1,0),back=sample(1,SDL_MAX_SINT16);
+        const auto brake=sample(-1,0),forward=sample(-1,SDL_MIN_SINT16);
+        wheel_lifts(game,gas,back,brake,forward,sample(0,0));
+        touch_lifts(game,input,p,false);
+        touch_lifts(game,input,p,true);
+    }
     auto response=[&](int p){return tt::input::device_input(input,p,{},keys[p]);};
     // Touch REAR is held independently of the pad and only belongs to P1.
     auto rear=[&](int p){return tt::input::device_input(input,p,{},keys[p],true);};
@@ -507,7 +624,8 @@ int main(int argc,char** argv)try {
     auto db=tt::database(vol);
     auto data=tt::require(vol,"crs/tt_tsukuba");
     using namespace gt4r::course;
-    auto runway=Runway::parse(CourseFile::parse(data).section(data,kSlotRunway));
+    const auto section=CourseFile::parse(data).section(data,kSlotRunway);
+    auto runway=Runway::parse(section);
     m::Field field(runway);
     auto bikes=db.cars();
     auto bike=std::find_if(bikes.begin(),bikes.end(),[](auto& x){return x.model=="ttsu0020";});
@@ -515,7 +633,17 @@ int main(int argc,char** argv)try {
     field.bikes.emplace_back().equip(tt::bike_spec(db,tt::stock_bike(db,bike->label)),tt::require(vol,"car/open/"+bike->model));
     auto f=road(field);
     if(!SDL_Init(SDL_INIT_GAMEPAD))throw std::runtime_error(SDL_GetError());
-    devices(f);
+    const auto ad=tt::require(vol,"crs/tt_tsukuba.ad");
+    tt::race::Rules rules;
+    rules.standing=true;
+    tt::race::Session game(runway,section,ad,rules);
+    auto honda=std::find_if(bikes.begin(),bikes.end(),[](auto& x){return x.model=="ttho0035";});
+    check(honda!=bikes.end(),"Missing VFR400R RM");
+    const auto car=tt::require(vol,"car/open/"+honda->model);
+    game.field.bikes.emplace_back().equip(tt::bike_spec(db,tt::stock_bike(db,honda->label)),car);
+    game.seats({{tt::BikeRig::from_car(car),tt::RiderDimensions(175).skeleton(),175}},
+               tt::fall::recovery_clip(tt::require(vol,"pit/getupTEST")));
+    devices(f,game);
     SDL_Quit();
     std::cout<<"TT device tests passed\n";
     return 0;
