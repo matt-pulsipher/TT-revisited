@@ -90,6 +90,17 @@ opens the model viewer. **Quick race** (Start) carries the bike and paint
 into setup. **Ride** stays available while you scroll through the grid and
 race rules.
 
+Choose **Export** (R2) in **Bike database** to save a bike under
+`exports/bikes/<disc serial>/` in the application data folder. Both choices
+read directly from the disc, ignoring model replacements.
+
+- **Original model files** copies the showroom, race and wheel/collision
+  files under `car/menu/`, `car/open/` and `car/lod/`, including paint tables.
+- **Showroom model (.glb)** saves a textured, static bike in the selected
+  finish as `<model>-<paint index>.glb`. Paint indices start at zero.
+
+Exporting again replaces files with the same names.
+
 In **Quick race → Rider → Riding form**, choose Neutral (the default),
 Lean In / Lean Body, Lean Out / Lean Bike or Motard. With an active rider
 save you can also choose **Saved form A** through **D**. These use the
