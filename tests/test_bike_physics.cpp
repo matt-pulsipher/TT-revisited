@@ -11,6 +11,7 @@
 #include "tt/bike_controls.h"
 #include "tt/bike_view.h"
 #include "tt/course_camera.h"
+#include "render/replay_depth.h"
 #include "tt/bike_meter.h"
 #include "tt/bike_contact.h"
 #include "tt/bike_events.h"
@@ -417,6 +418,20 @@ void test_director() {
     }
     write_le(b,0x4c4,48.f);
     if(!recover() || !tv.cut())throw std::runtime_error("First recovery shot");
+    // Use the bike camera's own scaled projection, including its original near plane.
+    {
+        auto camera=tv;
+        camera.lens=ee::F(6.f);
+        const auto pose=camera.pose();
+        const auto f=render::Frustum::symmetric(pose.fovy(16.f/9),16.f/9);
+        auto depth=[&](float distance,bool clear) {
+            return render::replay_near(pose.near,pose.near,distance,f,pose.eye,pose.view,
+                                       [&](auto,auto,float,float){return clear;});
+        };
+        near(depth(20,true),pose.near,"Close shot keeps the TT lens");
+        near(depth(220,false),pose.near,"Blocked shot keeps the TT lens");
+        if(depth(220,true)<=3*pose.near)throw std::runtime_error("Distant bike depth precision");
+    }
     near(tv.lens.host(),40,"Recovery lens");
     write_le(b,0x4c4,51.f);
     if(!recover() || tv.cut())throw std::runtime_error("Last clamped frame before cutting");
