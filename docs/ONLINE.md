@@ -16,6 +16,39 @@ Choose **Online battle** just below **Quick race**. You can also launch directly
 build/ttr "/path/to/Tourist Trophy.iso" --screen online
 ```
 
+## Community Servers
+
+Open **Relay server → Add server** and enter the address your group shared.
+Switch between saved addresses here or in Settings. **Browse public races**
+appears on community relays with discovery enabled. It shows compatible TT
+sessions for your disc group. **Create session** still starts private.
+To invite other riders on the server, choose **List publicly** and confirm
+**Anyone on this server**. Return to **Invite code only** to withdraw.
+The official relay keeps its existing code-only behavior.
+
+Restricted servers show **Request membership** or **Enter membership invitation**.
+Use the 32-character invitation here. A race code works only after admission.
+To use your membership in another game, choose **Link membership → Generate link code**.
+Select the same server in the other game and enter the code under **Link membership**
+within five minutes. Desktop Recomp Launcher includes the private `community/` folder
+in save sync. Restoring it restores access for that game. Keep it out of shared backups.
+
+For troubleshooting, choose **Settings → Disc & saves → Export diagnostics**. Review
+the contents, then select **Create local ZIP**. The `diagnostics/` folder in the game
+data folder gets build and disc details, active mod IDs and versions, selected video
+settings and filtered events from available logs. No files are uploaded. Server keys,
+logins and raw logs are excluded. You can attach one rider save or replay for the
+open disc (64 MiB limit). Attachments can include player names. If you shared a
+backup, give the operator the public number from **Link membership → Copy key
+number** so they can revoke that key and all synced copies. Other linked keys keep
+working.
+
+Stock servers require all mods for this disc to be disabled. This includes private sessions.
+Use **Report player** in the lobby to send a complaint to that server’s operator.
+
+[Host a community relay](../engine/gt3r/tools/gt3r-relay/README.md) with
+Docker Compose or the standalone relay binary. One instance serves all three games.
+
 ## Match your discs
 
 Check the release beside **Internet & LAN** or in the **Grid** heading.

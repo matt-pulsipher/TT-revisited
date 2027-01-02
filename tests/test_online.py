@@ -57,13 +57,14 @@ class OnlineGameTest(unittest.TestCase):
         self.addCleanup(stop_process, proc)
         return proc, folder
 
-    def start_relay(self):
+    def start_relay(self, *flags):
         self.server = f"127.0.0.1:{self.port}"
-        relay = self.spawn(self.folder, [RELAY, "--port", str(self.port)])
+        relay = self.spawn(self.folder, [RELAY, "--port", str(self.port), *flags])
+        self.relay = relay
         self.wait_for(relay, "listening on UDP")
 
     def client(self, name, args, keys, end, *, disc=DISC, language="", address="", course="tt_tsukuba",
-               source=False, reuse=False):
+               source=False, reuse=False, launcher=False):
         folder = self.folder / name
         folder.mkdir(exist_ok=reuse)
         if course == "club_ring" and not reuse:
@@ -86,8 +87,10 @@ class OnlineGameTest(unittest.TestCase):
             f"name = {name}\nserver = {self.server}\nport = {self.port}\n"
             f"address = {address}\n"
             f"course = {course}\nlaps = 1\n{selections}\n")
+        data = (dict(TTR_DATA_DIR="", RECOMPLAUNCHER="1", RECOMPLAUNCHER_DATA=str(folder)) if launcher
+                else dict(TTR_DATA_DIR=str(folder)))
         return self.spawn(folder, [APP, disc, *args, "--keys", keys, "--shot", folder / "final.png",
-                                   "--shot-frame", str(end)], TTR_DATA_DIR=str(folder), TTR_TRACE_ONLINE="1",
+                                   "--shot-frame", str(end)], **data, TTR_TRACE_ONLINE="1",
                           TTR_TRACE_INPUT="1", TTR_NET_LOOPBACK="1", GT4R_WINDOW="960x540", TTR_LANGUAGE=language)
 
     def wait_for(self, client, pattern):
@@ -207,6 +210,88 @@ class OnlineGameTest(unittest.TestCase):
         self.assertEqual(first, second)
         for log, lang in [(hlog, "french"), (glog, "german")]:
             self.assertIn(f"group=ttr-eu-1.00/3 language={lang}", log)
+
+    @unittest.skipUnless(RELAY, "set TTR_RELAY to the gt3r-relay executable")
+    def test_stock_community(self):
+        rules = self.folder / "rules.ini"
+        rules.write_text("mods = off\n")
+        self.start_relay("--community", "TT Club", "--rules", str(rules))
+        host = self.client("Host", ["--host"], "wait3000", 3000)
+        code = self.wait_for(host, r"Session code: ([0-9A-Z-]+)")[1]
+        url = f"ttr://join/{code}?server={self.server}"
+        guest = self.client("Guest", [url], "wait1800", 1800)
+        self.wait_for(guest, "joined as player 1")
+        other = self.client("Modded", [url], "wait450", 450, course="club_ring")
+        other[0].wait(timeout=60)
+        log = (other[1] / "client.log").read_text(errors="replace")
+        self.assertNotIn("joined as player", log)
+        self.assertIn("disable all mods", log.lower())
+
+    @unittest.skipUnless(RELAY, "set TTR_RELAY to the gt3r-relay executable")
+    def test_club_membership(self):
+        rules = self.folder / "rules.ini"
+        rules.write_text("mods = on\nmembership = approval\n")
+        self.start_relay("--community", "TT Club", "--rules", str(rules))
+        # Select the membership row below the saved server. Recreate config.ini
+        # and restart both processes to check the key lives outside settings.
+        keys = "wait140," + "down," * 6 + "cross,wait50"
+        proc, folder = self.client("Host", ["--screen", "online"], keys, 240)
+        self.assertEqual(proc.wait(timeout=60), 0)
+        log = (self.folder / "client.log").read_text(errors="replace")
+        match = re.search(r"community application player=(\d+)", log)
+        self.assertIsNotNone(match, log[-1500:])
+        keys = list((folder / "community").glob("community-*.key"))
+        self.assertEqual(len(keys), 1)
+        # Restore only the declared community save into a fresh game profile.
+        restored = self.folder / "Restored" / "community"
+        restored.mkdir(parents=True)
+        (restored / keys[0].name).write_bytes(keys[0].read_bytes())
+        stop_process(self.relay[0])
+        rules.write_text(f"mods = on\nmembership = approval\nmember = {match[1]}\n")
+        self.start_relay("--community", "TT Club", "--rules", str(rules))
+        host = self.client("Restored", ["--host"], "wait1200", 1200, reuse=True, launcher=True)
+        self.wait_for(host, "Session code:")
+
+    @unittest.skipUnless(RELAY, "set TTR_RELAY to the gt3r-relay executable")
+    def test_link_membership(self):
+        rules = self.folder / "rules.ini"
+        rules.write_text("mods=on\nmembership=approval\ngames=tt\n")
+        self.start_relay("--community", "TT Club", "--rules", str(rules))
+        select = "wait140," + "down," * 6
+        owner, _ = self.client("Host", ["--screen", "online"], select + "cross,wait60", 260)
+        self.assertEqual(owner.wait(timeout=60), 0)
+        player = self.wait_for(self.relay, r"community application player=(\d+)")[1]
+        stop_process(self.relay[0])
+        with rules.open("a") as f:
+            f.write(f"member={player}\n")
+        self.start_relay("--community", "TT Club", "--rules", str(rules))
+        # The scripted copy hook stays inside this test's temporary profile.
+        buttons = select + "down,cross,wait20,cross,wait80,cross,wait20,cross,wait20"
+        owner, folder = self.client("Host", ["--screen", "online"], buttons, 370, reuse=True)
+        self.assertEqual(owner.wait(timeout=60), 0)
+        copied = re.search(r"TT lobby copy ([A-Z2-9]{20})", (folder / "client.log").read_text(errors="replace"))
+        self.assertIsNotNone(copied)
+        ticket = self.folder / "code"
+        ticket.write_text(copied[1])
+        buttons = select + f"down,cross,wait30,typefile:{ticket},wait15,enter,wait80"
+        guest, profile = self.client("Guest", ["--screen", "online"], buttons, 320)
+        self.assertEqual(guest.wait(timeout=60), 0)
+        self.wait_for(self.relay, "community linked player=" + player)
+        self.assertNotIn(copied[1], (profile / "config.ini").read_text())
+        guest = self.client("Guest", ["--host"], "wait1200", 1200, reuse=True)
+        self.wait_for(guest, "Session code:")
+
+    def test_saved_community_server(self):
+        self.server = f"127.0.0.1:{self.port}"
+        # From Create session, open Relay server and choose None. The previous
+        # custom address remains available after leaving the online screen.
+        keys = "wait100," + "down," * 5 + "cross,wait15,up,cross,wait30"
+        proc, folder = self.client("Rider", ["--screen", "online"], keys, 200)
+        self.assertEqual(proc.wait(timeout=60), 0)
+        cfg = configparser.ConfigParser(strict=False, interpolation=None)
+        cfg.read(folder / "config.ini")
+        self.assertEqual(cfg["online"]["server"], "")
+        self.assertEqual(cfg["community_servers"]["server"], self.server)
 
     def test_grid_and_bike_setup(self):
         # Preview a different circuit, change a CPU rider's skill, then

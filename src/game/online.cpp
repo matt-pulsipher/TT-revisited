@@ -1,5 +1,6 @@
 // TT's side of the shared GT4 Revisited lobby. The session, discovery,
 // keyboards, grid, start/ready checks and code sharing belong to OnlineLobby.
+#include "net/saved_servers.h"
 #include "game/online_bikes.h"
 #include "gt4r/app/presence.h"
 #include "game/ride_controls.h"
@@ -114,6 +115,7 @@ public:
 
 private:
     gt3r::IniDocument& config() override { return app_.config(); }
+    std::string community_data_dir() const override { return app_.data_dir(); }
     void save_config() override { app_.save_config(); }
     SDL_Window* window() const override { return SDL_GetRenderWindow(app_.renderer()); }
     bool game_keyboard() const override { return app_.touch_ui(); }
@@ -121,6 +123,7 @@ private:
     std::string start_hint() const override { return "Internet & LAN  /  " + lobby_.disc().name; }
     u16 default_port() const override { return online::kPort; }
     std::string suggested_server() const override { return kOfferedServer; }
+    const gt3r::Vfs* online_vfs() const override { return app_.vfs(); }
     std::string default_server() const override { return default_relay(); }
     bool can_invite() const override { return online::can_invite(net_); }
     bool copy_session_text(const std::string& text) override {
@@ -720,11 +723,12 @@ private:
 
 void online_settings(App& app, PageRows& rows) {
     const auto current = app.config().get("online", "server").value_or(default_relay());
-    std::vector<std::pair<std::string, std::string>> servers{{"", "None"}, {kOfferedServer, kOfferedServer}};
-    if (!current.empty() && current != kOfferedServer) servers.emplace_back(current, current);
+    std::vector<std::pair<std::string, std::string>> servers;
+    for (const gt3r::net::SavedServers saved(app.config()); const auto& address : saved.addresses)
+        servers.emplace_back(address, address.empty() ? "None" : address);
     rows.heading("Online battle");
     rows.pick("Relay server", servers, current, [&app](const std::string& value) {
-        app.config().set("online", "server", value);
+        gt3r::net::SavedServers(app.config()).select(app.config(), value);
         app.save_config();
     });
 }

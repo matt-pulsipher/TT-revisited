@@ -85,3 +85,6 @@ compile_commands.json
 # Optional local RetroAchievements session
 retroachievements.login
 retroachievements.login.tmp
+
+# Local community signing keys
+community-*.key
