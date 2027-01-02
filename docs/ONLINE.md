@@ -33,6 +33,16 @@ Select the same server in the other game and enter the code under **Link members
 within five minutes. Desktop Recomp Launcher includes the private `community/` folder
 in save sync. Restoring it restores access for that game. Keep it out of shared backups.
 
+For troubleshooting, choose **Settings → Disc & saves → Export diagnostics**. Review
+the contents, then select **Create local ZIP**. The `diagnostics/` folder in the game
+data folder gets build and disc details, active mod IDs and versions, selected video
+settings and filtered events from available logs. No files are uploaded. Server keys,
+logins and raw logs are excluded. You can attach one rider save or replay for the
+open disc (64 MiB limit). Attachments can include player names. If you shared a
+backup, give the operator the public number from **Link membership → Copy key
+number** so they can revoke that key and all synced copies. Other linked keys keep
+working.
+
 Stock servers require all mods for this disc to be disabled. This includes private sessions.
 Use **Report player** in the lobby to send a complaint to that server’s operator.
 
