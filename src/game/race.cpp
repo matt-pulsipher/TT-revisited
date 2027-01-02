@@ -16,6 +16,7 @@
 #include "game/visual.h"
 #include "game/ride_parts.h"
 #include "render/detail_plan.h"
+#include "render/replay_depth.h"
 #include "game/track_view.h"
 #include "game/playback.h"
 #include "game/ghost.h"
@@ -876,7 +877,7 @@ class Race final:public TrackScreen {
         ViewPose pose;
         const Camera* custom=nullptr;
         int target=0,camera=0,mode=0;
-        bool intro=false,course=false,cut=false,rear=false;
+        bool intro=false,course=false,cut=false,rear=false,trackside=false;
         float look=0;
     };
     // Use one selection path for the renderer and the sound step. The
@@ -933,6 +934,7 @@ class Race final:public TrackScreen {
         } else {
             shot.intro=!editor && !photo && opening.pose(shot.pose,p);
             shot.course=!shot.intro && directed && directed->pose(shot.pose);
+            shot.trackside=shot.course && directed->trackside();
             if(shot.intro || shot.course) {
                 // REP4 uses CameraDesigner (325BD8). Dive can also use
                 // AutoFix or a motorcycle mount, with their own mix.
@@ -977,7 +979,10 @@ class Race final:public TrackScreen {
         const float speed=race->field.bikes[size_t(shot.target)].state.get(0x5e0);
         c.velocity=render::normalize({-b.at(0,2),-b.at(1,2),-b.at(2,2)})*speed;
         overlay::CameraPose out;
-        if(host.overlays.camera(c,out))shot.pose.eye=out.eye,shot.pose.view=out.view,shot.pose.fov=out.fov;
+        if(host.overlays.camera(c,out)) {
+            shot.pose.eye=out.eye,shot.pose.view=out.view,shot.pose.fov=out.fov;
+            shot.trackside=false;
+        }
     }
     void board_sounds() {
         // A rolling start has no countdown. Signal the same handover
@@ -1624,7 +1629,22 @@ class Race final:public TrackScreen {
             const auto view=gt4r::race::split_view(side_by_side(),p);
             pose.fov=2*std::atan(std::tan(pose.fov*.5f)/view.lens);
         }
-        auto proj=render::perspective(pose.fovy(aspect),aspect,pose.near,far_plane*100);
+        render::Vec3 at{b.state.get(0x7f0),b.state.get(0x7f4)+.8f,b.state.get(0x7f8)};
+        // Only adjust projection depth. Keep the course guard and bike LOD lens.
+        const float fovy=pose.fovy(aspect);
+        float zn=pose.near;
+        if(render::gles::remaps_depth() && shot.trackside && !split && !photo && !preview && !editor) {
+            zn=render::replay_near(pose.near,pose.near,render::length(at-pose.eye),
+                render::Frustum::symmetric(fovy,aspect),pose.eye,pose.view,
+                [&](render::Vec3 eye,render::Vec3 forward,float distance,float radius) {
+                    for(size_t i=0;i<riders.size();++i) {
+                        const auto& s=visible_bike(i).state;
+                        if(render::replay_vehicle_near(eye,{s.get(0x7f0),s.get(0x7f4),s.get(0x7f8)}))return false;
+                    }
+                    return scene->occluder().clear_foreground(eye,forward,distance,radius);
+                });
+        }
+        auto proj=render::perspective(fovy,aspect,zn,far_plane*100);
         auto options=light;
         options.far_clip=far_plane;
         if(!preview && !editor && !photo)opening.draw(options,p);
@@ -1652,7 +1672,6 @@ class Race final:public TrackScreen {
         gt4r::race::light_at_picture_scale(items,0,scale);
         constexpr float rad=.01745329252f;
         auto sky=render::rotate_x(env.sky_pitch*rad)*render::rotate_y(env.sky_yaw*rad);
-        render::Vec3 at{b.state.get(0x7f0),b.state.get(0x7f4)+.8f,b.state.get(0x7f8)};
         environment.clear();
         if((photo || host.bike_reflections()) && scene->add_env_items(environment,at,sky,&fade[p],1.f/60)) {
             auto eo=light;

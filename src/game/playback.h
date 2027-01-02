@@ -67,6 +67,12 @@ public:
     void music_step(gt3r::Vfs&,const std::string&,bool quiet);
     void effects(render::DrawOptions&,bool trail)const;
     bool cut_shot()const{return camera_valid && (dive_active?director.is_cut():tv.cut());}
+    bool trackside()const {
+        if(!camera_valid || shot.on_board || mount>=0)return false;
+        if(dive_active)return director.kind()==Director::Kind::Point || director.kind()==Director::Kind::Fixed;
+        const auto* r=tv.record();
+        return r && !r->car_frame() && r->looks_at_car();
+    }
     int shot_camera()const{return mount;}
     int sound_mode()const{return mode;}
     float sound_look()const{return look;}
