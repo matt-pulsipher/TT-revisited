@@ -1,0 +1,51 @@
+name: Focused feature proposal
+description: Explain one problem, who it affects and what would improve it.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        TT Revisited aims to preserve how Tourist Trophy plays on the PS2. Please suggest one focused change.
+        Search [open and closed issues](https://github.com/matt-pulsipher/TT-revisited/issues?q=is%3Aissue) first. If the idea already exists, react to it instead of opening a duplicate.
+        For incorrect behavior, use [Bug report](https://github.com/matt-pulsipher/TT-revisited/issues/new?template=bug_report.yml). Individual support requests and wish lists are out of scope.
+        Proposals help guide development. There is no promise of a reply or implementation.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Give one concrete example. Where does the current behavior get in the way?
+    validations:
+      required: true
+
+  - type: input
+    id: audience
+    attributes:
+      label: Who would use this?
+      description: Mention the affected players, platforms, input devices or server setup as appropriate.
+    validations:
+      required: true
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What have you tried?
+      description: Explain why existing settings, mods or workarounds fall short. If there is no workaround, say what is missing.
+    validations:
+      required: true
+
+  - type: textarea
+    id: request
+    attributes:
+      label: What is the smallest change that would help?
+      description: Describe the result you want and how someone could tell it works.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before you send
+      options:
+        - label: I searched existing issues and this proposal covers one change.
+          required: true

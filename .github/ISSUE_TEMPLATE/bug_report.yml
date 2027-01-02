@@ -1,0 +1,128 @@
+name: Bug report
+description: Something doesn't work, crashes, or plays differently from Tourist Trophy on the PS2.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report **one problem** in an official TT Revisited build or a build from this repository.
+        If you use a fork, reproduce the issue here first. Search [existing issues](https://github.com/matt-pulsipher/TT-revisited/issues?q=is%3Aissue) and add evidence to a matching open report if you can.
+        For server setup or unclear instructions, use [Community server feedback](https://github.com/matt-pulsipher/TT-revisited/issues/new?template=community_server.yml).
+
+        Attachments are public. Review them for personal data. Never share disc images, extracted assets, credentials, private codes or your community folder.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and where in the game (mode, menu, event, course, bike).
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: If it happens intermittently, describe what you did just before it happened and how often you see it.
+      placeholder: |
+        1. Turn penalties off in Arcade Mode.
+        2. Start a race and cut a corner.
+        3. A penalty still appears.
+    validations:
+      required: false
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+      description: If it's different on the PS2, say what Tourist Trophy does there. A screenshot or video from the PS2 game helps a lot.
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: TT Revisited version
+      description: See Settings → Disc & saves → About. For a build from source, include the revisions shown there.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Android
+        - iPhone / iPad
+        - Meta Quest
+        - PC VR (Windows)
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Device and system version
+      description: The OS version, and the graphics card or the phone / tablet model.
+      placeholder: Windows 11, GeForce RTX 3060 / Pixel 8, Android 15
+    validations:
+      required: true
+
+  - type: input
+    id: disc
+    attributes:
+      label: Game disc
+      description: Include the Tourist Trophy disc serial, region and version if known.
+      placeholder: SCUS-97502 v1.00 NTSC-U
+    validations:
+      required: true
+
+  - type: input
+    id: controls
+    attributes:
+      label: Controls
+      description: What you play with, if it might matter.
+      placeholder: DualSense over Bluetooth / keyboard / Logitech G29 / touch
+    validations:
+      required: false
+
+  - type: input
+    id: mods
+    attributes:
+      label: Mods enabled
+      description: List any patches and mods, and say if it also happens with them disabled.
+      placeholder: None
+    validations:
+      required: false
+
+  - type: upload
+    id: log
+    attributes:
+      label: Game log or diagnostic file
+      description: |
+        Open **Settings → Disc & saves → Data folder** and attach `ttr.log` from the affected session.
+        After a crash, restart once and attach both `ttr.prev.log` (the crash) and `ttr.log`. Restarting again can overwrite the crash log.
+        If your build has **Settings → Disc & saves → Export diagnostics**, review the contents and select **Create local ZIP**. You can upload that ZIP instead.
+        If the game cannot produce a log, attach the system crash report as a text file or a .txt file explaining what prevented collection and the exact error you saw.
+    validations:
+      required: true
+      accept: ".log,.txt,.zip"
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Screenshots, video or replay
+      description: Attach a screenshot or short clip if it helps show the problem. Review saves and replays for personal information before sharing.
+
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before you send
+      options:
+        - label: I searched open and closed issues for this problem.
+          required: true
+        - label: I checked the attached files for sensitive information.
+          required: true
