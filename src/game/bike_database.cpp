@@ -1,5 +1,8 @@
 // Revisited's catalog reads the same motorcycle specs, finishes and power
-// units as Quick race. Inspect loads the showroom model only on request.
+// units as Quick race. The showroom model loads only for inspection or GLB export.
+#include "base/file.h"
+#include "formats/model/gltf_export.h"
+#include "gt4r/disc/disc.h"
 #include "game/activity.h"
 #include "game/screens.h"
 #include "game/ride_controls.h"
@@ -23,6 +26,38 @@ class BikeDatabase final : public Screen {
     gt3r::VehicleSheet sheet;
     std::optional<size_t> shown;
     int shown_paint = 0;
+
+    void export_model(App& app, size_t i, View::Result format) {
+        const auto& bike = db->bikes.at(i);
+        try {
+            // Read the original files even when a mod replaces this bike.
+            auto* disc = app.disc();
+            if (!disc || bike.model.empty() || bike.model == "." || bike.model == ".." ||
+                bike.model.find_first_of("/\\:") != std::string::npos)
+                throw FormatError("Invalid disc model");
+            gt3r::Vfs original(&disc->volume());
+            const auto folder = "exports/bikes/" + disc->info().key + "/";
+            auto save = [&](const std::string& path, gt3r::ByteSpan data) {
+                const auto file = app.data_dir() + folder + path;
+                if (!gt3r::host_make_dir(file.substr(0, file.rfind('/'))) || !gt3r::write_host_file(file, data))
+                    throw FormatError("Could not write " + path);
+            };
+            if (format == View::Result::ExportGlb) {
+                const auto file = bike.model + "-" + std::to_string(paint[i]) + ".glb";
+                auto model = motorcycle(original, bike, paint[i], true).display();
+                save(file, gt3r::export_glb(model));
+                catalog.status = "Saved " + folder + file;
+            } else {
+                // TT embeds showroom paints and stores the race paints separately.
+                for (const auto& path : {"car/menu/" + bike.model, "car/open/" + bike.model,
+                                         "car/open/" + bike.model + ".pat", "car/lod/" + bike.model})
+                    save(path, required(original, path));
+                catalog.status = "Saved " + bike.model + " to " + folder + "car/";
+            }
+        } catch (const std::exception& e) {
+            catalog.status = std::string("Export failed. ") + e.what();
+        }
+    }
 
     void show(size_t i) {
         sheet = {};
@@ -79,6 +114,8 @@ public:
             records.push_back({i, makers.back(), b.short_name, 0, b.display_power(unit), b.weight, 0, {},
                                colors->paints(b.label).size() == 1});
         }
+        catalog.actions = {{View::Result::Export, "Original model files"},
+                           {View::Result::ExportGlb, "Showroom model (.glb)"}};
         catalog.load(std::move(records), View::Edition::Bikes, unit.name);
     }
 
@@ -95,7 +132,10 @@ public:
     void update(App& app, double dt) override {
         if (finishes.active()) {
             const int pick = finishes.update(app.menu(), app.pointer(), dt);
-            if (const auto i = catalog.source(); i && pick >= 0) paint[*i] = pick;
+            if (const auto i = catalog.source(); i && pick >= 0) {
+                paint[*i] = pick;
+                catalog.status.clear();
+            }
             return;
         }
         const auto action = catalog.update(app.window(), app.menu(), app.pointer(), dt);
@@ -104,6 +144,8 @@ public:
         if (!index) return;
         const size_t i = *index;
         const Bike& b = db->bikes[i];
+        if (action == View::Result::Export || action == View::Result::ExportGlb)
+            return export_model(app, i, action);
         if (action == View::Result::Inspect) app.push(inspect(i));
         if (action == View::Result::Ride) app.push(quick_ride(app, b, paint[i]));
         if (action == View::Result::Paint) {

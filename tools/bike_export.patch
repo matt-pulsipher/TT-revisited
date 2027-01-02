@@ -1,0 +1,40 @@
+--- a/vehicle_catalog.h
++++ b/vehicle_catalog.h
+@@ -59,7 +59,7 @@
+ class VehicleCatalog {
+ public:
+     enum class Edition { Cars, Prologue, Bikes };
+-    enum class Result { None, Back, Export, Wheels, ExportAll, Inspect, Ride, Paint };
++    enum class Result { None, Back, Export, Wheels, ExportAll, Inspect, Ride, Paint, ExportGlb };
+     enum class Tab { Specs, Power, Parts, Events };
+     enum class Sort { Maker, Name, Year, Power, Weight, Price };
+     struct Action { Result result; std::string label; };
+--- a/vehicle_catalog.cpp
++++ b/vehicle_catalog.cpp
+@@ -273,7 +273,7 @@
+     const int shoulder = m.pressed(PadButton::L1) ? -1 : m.pressed(PadButton::R1) ? 1 : 0;
+     if (m.pressed(PadButton::Start)) return bikes() ? Result::Ride : Result::Export;
+     if (m.pressed(PadButton::Select)) return bikes() ? activate(Paint, 0, window) : Result::Wheels;
+-    if (m.pressed(PadButton::R2)) return Result::ExportAll;
++    if (m.pressed(PadButton::R2)) return bikes() ? activate(Export, 0, window) : Result::ExportAll;
+     if (sheet_ || focus_sheet_) {
+         if (m.pressed(PadButton::Cross)) {
+             if (bikes()) return Result::Inspect;
+@@ -316,7 +316,7 @@
+         buttons.push_back({Order, {}, 91});
+         if (!narrow_) buttons.push_back({Layout, index_ ? "Split" : "Index", 72});
+     }
+-    if (!bikes() && (sheet_ || split()) && !actions.empty() && source()) buttons.push_back({Export, "Export", 78});
++    if ((sheet_ || split()) && !actions.empty() && source()) buttons.push_back({Export, "Export", 78});
+     float total = 0;
+     for (const auto& b : buttons) total += b.width;
+     const float scale = total ? std::min(1.0f, (s.w - 180) / total) : 1;
+@@ -665,7 +665,7 @@
+         if (body_.limit() > 0) hints += sheet_ || focus_sheet_ ? "     {Up/Down}  Scroll" : "     {Right}  Details";
+         hints += "     {Cross}  Inspect";
+         if (can_paint()) hints += "     {Select}  Finish";
+-        hints += "     {Start}  Quick race";
++        hints += "     {Start}  Quick race     {R2}  Export";
+     } else if (sheet_ || focus_sheet_) hints = "{Up/Down}  Scroll     {Left/Right}  Tab";
+     if (order_.empty()) hints.clear();
+     if (!records_.empty()) hints += "     {Square|S}  Sort     {L2|F}  Search";

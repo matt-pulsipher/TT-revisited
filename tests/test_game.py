@@ -1907,6 +1907,25 @@ class GameTest(GameHarness, unittest.TestCase):
                           "contact=0 paint=1", "bike_kg=189", screen="title", trace_input=True)
         self.assertNotEqual((self.data / "host_bikes.png").read_bytes(), (self.data / "host_silver.png").read_bytes())
 
+    def test_bike_model_export(self):
+        # A replacement must not leak into either export.
+        mod = self.data / "mods" / "test_bike"
+        menu = mod / "files/car/menu"
+        menu.mkdir(parents=True)
+        (mod / "mod.ini").write_text("[mod]\nname = Test bike\n")
+        (menu / "ttap0001").write_bytes(b"replacement")
+        self.run_game("host_export", "wait30,r2,wait10,cross,wait15,select,wait10,down,cross,"
+                      "wait15,r2,wait10,down,cross,wait15", screen="database")
+        folder = self.data / "exports/bikes/SCUS-97502"
+        for kind in ("menu", "open", "lod"):
+            self.assertEqual((folder / f"car/{kind}/ttap0001").read_bytes()[:4], b"CAR4")
+        self.assertEqual((folder / "car/open/ttap0001.pat").read_bytes()[:4], b"Pat0")
+        data = (folder / "ttap0001-1.glb").read_bytes()
+        magic, version, size, length, chunk = struct.unpack_from("<4sIII4s", data)
+        self.assertEqual((magic, version, size, chunk), (b"glTF", 2, len(data), b"JSON"))
+        scene = json.loads(data[20:20 + length])
+        self.assertTrue(scene["meshes"] and scene["images"])
+
     def test_landscape_fixed_finish(self):
         # The Aprilia Factory RM has one finish. Select must not open a
         # redundant choice or consume Start on the next step.
