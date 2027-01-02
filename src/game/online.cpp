@@ -115,6 +115,7 @@ public:
 
 private:
     gt3r::IniDocument& config() override { return app_.config(); }
+    std::string community_data_dir() const override { return app_.data_dir(); }
     void save_config() override { app_.save_config(); }
     SDL_Window* window() const override { return SDL_GetRenderWindow(app_.renderer()); }
     bool game_keyboard() const override { return app_.touch_ui(); }

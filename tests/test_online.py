@@ -60,6 +60,7 @@ class OnlineGameTest(unittest.TestCase):
     def start_relay(self, *flags):
         self.server = f"127.0.0.1:{self.port}"
         relay = self.spawn(self.folder, [RELAY, "--port", str(self.port), *flags])
+        self.relay = relay
         self.wait_for(relay, "listening on UDP")
 
     def client(self, name, args, keys, end, *, disc=DISC, language="", address="", course="tt_tsukuba",
@@ -223,6 +224,26 @@ class OnlineGameTest(unittest.TestCase):
         log = (other[1] / "client.log").read_text(errors="replace")
         self.assertNotIn("joined as player", log)
         self.assertIn("disable all mods", log.lower())
+
+    @unittest.skipUnless(RELAY, "set TTR_RELAY to the gt3r-relay executable")
+    def test_club_membership(self):
+        rules = self.folder / "rules.ini"
+        rules.write_text("mods = on\nmembership = approval\n")
+        self.start_relay("--community", "TT Club", "--rules", str(rules))
+        # Select the membership row below the saved server. Recreate config.ini
+        # and restart both processes to check the key lives outside settings.
+        keys = "wait140," + "down," * 6 + "cross,wait50"
+        proc, folder = self.client("Host", ["--screen", "online"], keys, 240)
+        self.assertEqual(proc.wait(timeout=60), 0)
+        log = (self.folder / "client.log").read_text(errors="replace")
+        match = re.search(r"community application player=(\d+)", log)
+        self.assertIsNotNone(match, log[-1500:])
+        self.assertEqual(len(list(folder.glob("community-*.key"))), 1)
+        stop_process(self.relay[0])
+        rules.write_text(f"mods = on\nmembership = approval\nmember = {match[1]}\n")
+        self.start_relay("--community", "TT Club", "--rules", str(rules))
+        host = self.client("Host", ["--host"], "wait1200", 1200, reuse=True)
+        self.wait_for(host, "Session code:")
 
     def test_saved_community_server(self):
         self.server = f"127.0.0.1:{self.port}"

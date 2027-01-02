@@ -26,6 +26,11 @@ To invite other riders on the server, choose **List publicly** and confirm
 **Anyone on this server**. Return to **Invite code only** to withdraw.
 The official relay keeps its existing code-only behavior.
 
+Restricted servers show **Request membership** or **Enter membership invitation**.
+Use the 32-character invitation here. A race code works only after admission.
+Keep the private `community-*.key` files in your game data folder safe.
+Each game and server address has a separate identity.
+
 Stock servers require all mods for this disc to be disabled. This includes private sessions.
 Use **Report player** in the lobby to send a complaint to that server’s operator.
 
