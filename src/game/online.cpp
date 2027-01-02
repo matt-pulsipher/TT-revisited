@@ -1,5 +1,6 @@
 // TT's side of the shared GT4 Revisited lobby. The session, discovery,
 // keyboards, grid, start/ready checks and code sharing belong to OnlineLobby.
+#include "net/saved_servers.h"
 #include "game/online_bikes.h"
 #include "gt4r/app/presence.h"
 #include "game/ride_controls.h"
@@ -720,11 +721,12 @@ private:
 
 void online_settings(App& app, PageRows& rows) {
     const auto current = app.config().get("online", "server").value_or(default_relay());
-    std::vector<std::pair<std::string, std::string>> servers{{"", "None"}, {kOfferedServer, kOfferedServer}};
-    if (!current.empty() && current != kOfferedServer) servers.emplace_back(current, current);
+    std::vector<std::pair<std::string, std::string>> servers;
+    for (const gt3r::net::SavedServers saved(app.config()); const auto& address : saved.addresses)
+        servers.emplace_back(address, address.empty() ? "None" : address);
     rows.heading("Online battle");
     rows.pick("Relay server", servers, current, [&app](const std::string& value) {
-        app.config().set("online", "server", value);
+        gt3r::net::SavedServers(app.config()).select(app.config(), value);
         app.save_config();
     });
 }

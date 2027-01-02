@@ -208,6 +208,18 @@ class OnlineGameTest(unittest.TestCase):
         for log, lang in [(hlog, "french"), (glog, "german")]:
             self.assertIn(f"group=ttr-eu-1.00/3 language={lang}", log)
 
+    def test_saved_community_server(self):
+        self.server = f"127.0.0.1:{self.port}"
+        # From Create session, open Relay server and choose None. The previous
+        # custom address remains available after leaving the online screen.
+        keys = "wait100," + "down," * 5 + "cross,wait15,up,cross,wait30"
+        proc, folder = self.client("Rider", ["--screen", "online"], keys, 200)
+        self.assertEqual(proc.wait(timeout=60), 0)
+        cfg = configparser.ConfigParser(strict=False, interpolation=None)
+        cfg.read(folder / "config.ini")
+        self.assertEqual(cfg["online"]["server"], "")
+        self.assertEqual(cfg["community_servers"]["server"], self.server)
+
     def test_grid_and_bike_setup(self):
         # Preview a different circuit, change a CPU rider's skill, then
         # fit a soft front tire and switch away from the bike and back.

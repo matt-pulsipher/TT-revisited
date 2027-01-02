@@ -16,6 +16,19 @@ Choose **Online battle** just below **Quick race**. You can also launch directly
 build/ttr "/path/to/Tourist Trophy.iso" --screen online
 ```
 
+## Community Servers
+
+Open **Relay server → Add server** and enter the address your group shared.
+Switch between saved addresses here or in Settings. **Browse public races**
+appears on community relays with discovery enabled. It shows compatible TT
+sessions for your disc group. **Create session** still starts private.
+To invite other riders on the server, choose **List publicly** and confirm
+**Anyone on this server**. Return to **Invite code only** to withdraw.
+The official relay keeps its existing code-only behavior.
+
+[Host a community relay](../engine/gt3r/tools/gt3r-relay/README.md) with
+Docker Compose or the standalone relay binary. One instance serves all three games.
+
 ## Match your discs
 
 Check the release beside **Internet & LAN** or in the **Grid** heading.
