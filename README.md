@@ -4,7 +4,15 @@
 
 [**Downloads**](https://github.com/matt-pulsipher/TT-revisited/releases) ·
 [Supported discs](#discs) · [Player guide](docs/GAME.md) · [Publish your mod](docs/MODDING.md#publish-your-mod) · [Online battle](docs/ONLINE.md) ·
-[How it works](#how-it-works) · [Build from source](#building) · [Discord](https://discord.gg/BaxPA5DRA7)
+[How it works](#how-it-works) · [Build from source](#building) · [Discord announcements](https://discord.gg/BaxPA5DRA7)
+
+**Project and support** · This is the official TT Revisited repository, maintained by
+[Matthew Pulsipher](https://github.com/matt-pulsipher) with help from contributors.
+Revisited is free. I don’t accept donations. Fundraisers for third-party builds are independent of Revisited.
+
+I’m pausing public bug reports and feature requests to spend more of my spare time on the engine.
+[Pull requests](https://github.com/matt-pulsipher/TT-revisited/pulls) are welcome. Thanks to everyone who has tested the game,
+reported bugs or contributed fixes. You can follow [releases](https://github.com/matt-pulsipher/TT-revisited/releases) for updates.
 
 **Mods on GameBanana** · [TT Revisited](https://gamebanana.com/games/26838) ·
 [GT3 Revisited](https://gamebanana.com/games/26834) · [GT4 Revisited](https://gamebanana.com/games/26837)
@@ -115,8 +123,8 @@ build/ttr
 
 ## Contributing
 
-[Report a bug](https://github.com/matt-pulsipher/TT-revisited/issues) with your build version,
-device, disc ID and steps to reproduce it. For riding differences, include the bike, circuit
+For a fix, include your build version, device, disc ID, steps to reproduce the problem and
+how you tested the change in your pull request. For riding differences, include the bike, circuit
 and event. You can find the build revisions with `ttr --version`.
 
 Keep original game code, disc images, extracted assets, memory dumps and save files out of
