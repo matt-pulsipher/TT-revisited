@@ -456,7 +456,8 @@
     "{data}/tt",
     "{data}/replays",
     "{data}/config.ini",
-    "{data}/gt4r-options.txt"
+    "{data}/gt4r-options.txt",
+    "{data}/community"
   ],
   "retroachievements": true,
   "mods": {
