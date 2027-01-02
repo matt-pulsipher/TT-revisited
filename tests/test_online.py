@@ -57,9 +57,9 @@ class OnlineGameTest(unittest.TestCase):
         self.addCleanup(stop_process, proc)
         return proc, folder
 
-    def start_relay(self):
+    def start_relay(self, *flags):
         self.server = f"127.0.0.1:{self.port}"
-        relay = self.spawn(self.folder, [RELAY, "--port", str(self.port)])
+        relay = self.spawn(self.folder, [RELAY, "--port", str(self.port), *flags])
         self.wait_for(relay, "listening on UDP")
 
     def client(self, name, args, keys, end, *, disc=DISC, language="", address="", course="tt_tsukuba",
@@ -207,6 +207,22 @@ class OnlineGameTest(unittest.TestCase):
         self.assertEqual(first, second)
         for log, lang in [(hlog, "french"), (glog, "german")]:
             self.assertIn(f"group=ttr-eu-1.00/3 language={lang}", log)
+
+    @unittest.skipUnless(RELAY, "set TTR_RELAY to the gt3r-relay executable")
+    def test_stock_community(self):
+        rules = self.folder / "rules.ini"
+        rules.write_text("mods = off\n")
+        self.start_relay("--community", "TT Club", "--rules", str(rules))
+        host = self.client("Host", ["--host"], "wait3000", 3000)
+        code = self.wait_for(host, r"Session code: ([0-9A-Z-]+)")[1]
+        url = f"ttr://join/{code}?server={self.server}"
+        guest = self.client("Guest", [url], "wait1800", 1800)
+        self.wait_for(guest, "joined as player 1")
+        other = self.client("Modded", [url], "wait450", 450, course="club_ring")
+        other[0].wait(timeout=60)
+        log = (other[1] / "client.log").read_text(errors="replace")
+        self.assertNotIn("joined as player", log)
+        self.assertIn("disable all mods", log.lower())
 
     def test_saved_community_server(self):
         self.server = f"127.0.0.1:{self.port}"

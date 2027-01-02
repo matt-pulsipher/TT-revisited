@@ -26,6 +26,9 @@ To invite other riders on the server, choose **List publicly** and confirm
 **Anyone on this server**. Return to **Invite code only** to withdraw.
 The official relay keeps its existing code-only behavior.
 
+Stock servers require all mods for this disc to be disabled. This includes private sessions.
+Use **Report player** in the lobby to send a complaint to that server’s operator.
+
 [Host a community relay](../engine/gt3r/tools/gt3r-relay/README.md) with
 Docker Compose or the standalone relay binary. One instance serves all three games.
 

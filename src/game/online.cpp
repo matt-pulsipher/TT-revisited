@@ -122,6 +122,7 @@ private:
     std::string start_hint() const override { return "Internet & LAN  /  " + lobby_.disc().name; }
     u16 default_port() const override { return online::kPort; }
     std::string suggested_server() const override { return kOfferedServer; }
+    const gt3r::Vfs* online_vfs() const override { return app_.vfs(); }
     std::string default_server() const override { return default_relay(); }
     bool can_invite() const override { return online::can_invite(net_); }
     bool copy_session_text(const std::string& text) override {
